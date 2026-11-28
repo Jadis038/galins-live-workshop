@@ -1683,6 +1683,17 @@ public class MainActivity extends Activity implements View.OnClickListener {
                             return;
                         }
                         pendingApkPath = apk.getAbsolutePath();
+                        // 安全校验：下载到的包必须真的比当前版本新
+                        try {
+                            android.content.pm.PackageInfo pi = getPackageManager()
+                                    .getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+                            if (pi != null && pi.versionCode
+                                    <= UpdateChecker.installedVersionCode(MainActivity.this)) {
+                                toast("安装包版本未更新（" + pi.versionCode + "），已取消安装");
+                                return;
+                            }
+                        } catch (Throwable ignored) {
+                        }
                         installApk(apk);
                     }
                 });
