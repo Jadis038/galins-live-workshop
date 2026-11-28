@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#2E7DFF</color>
+    <color name="brand_dark">#1E5FD8</color>
+    <color name="accent">#FF3B6B</color>
+    <color name="bg">#F5F6F8</color>
+    <color name="card">#FFFFFF</color>
+    <color name="text_primary">#1A1C1F</color>
+    <color name="text_secondary">#6B7076</color>
+    <color name="divider">#E3E5E9</color>
+    <color name="preview_bg">#101214</color>
+    <color name="preview_hint">#8A9099</color>
+    <color name="ic_launcher_bg">#FFE202</color>
+</resources>
