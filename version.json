@@ -1,8 +1,8 @@
 {
-  "versionCode": 23,
-  "versionName": "3.2",
+  "versionCode": 22,
+  "versionName": "3.1",
   "apkUrl": "https://github.com/Jadis038/galins-live-workshop/releases/download/v3.1/GalinaLiveWorkshop-v3.1.apk",
   "apkMirror": "https://gh-proxy.com/https://github.com/Jadis038/galins-live-workshop/releases/download/v3.1/GalinaLiveWorkshop-v3.1.apk",
   "size": "722 KB",
-  "changelog": "【更新测试】这是一次模拟新版本，用于验证应用内更新流程（检查→弹窗→下载→安装）。测试完会立刻回滚到 v3.1。"
+  "changelog": "v3.1：新增应用内检查更新（启动自动检查，长按「导出实况」可手动检查）；「选视频」「上传封面」改为直接打开相册；修复实况拆解若干边界问题。"
 }
