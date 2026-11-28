@@ -150,7 +150,10 @@ final class FrameSource implements Closeable {
         }
     }
 
-    /** 抽帧。exact=true 用 OPTION_CLOSEST（准确但慢），否则用关键帧（快）。 */
+    /**
+     * 抽帧。exact=true 用 OPTION_CLOSEST（准确但慢），否则用关键帧（快）。
+     * API 27+ 直接要求解码器输出目标尺寸，避免先解出 4K 再缩放（4K 帧约 32MB，极慢且易 GC）。
+     */
     synchronized Bitmap frameAt(long timeUs, boolean exact, int maxSide) {
         if (retriever == null || closed) {
             return null;
@@ -163,12 +166,28 @@ final class FrameSource implements Closeable {
             timeUs = limitUs;
         }
 
+        int option = exact
+                ? MediaMetadataRetriever.OPTION_CLOSEST
+                : MediaMetadataRetriever.OPTION_CLOSEST_SYNC;
+        int[] size = scaledSize(maxSide);
         Bitmap raw = null;
-        try {
-            raw = retriever.getFrameAtTime(timeUs, exact
-                    ? MediaMetadataRetriever.OPTION_CLOSEST
-                    : MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-        } catch (Throwable ignored) {
+        long t0 = System.currentTimeMillis();
+        if (android.os.Build.VERSION.SDK_INT >= 27 && size != null) {
+            try {
+                raw = retriever.getScaledFrameAtTime(timeUs, option, size[0], size[1]);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (raw == null) {
+            try {
+                raw = retriever.getFrameAtTime(timeUs, option);
+            } catch (Throwable ignored) {
+            }
+        }
+        long cost = System.currentTimeMillis() - t0;
+        if (cost > 250) {
+            android.util.Log.i("LPS", "frameAt slow " + cost + "ms exact=" + exact
+                    + " t=" + timeUs / 1000 + "ms scaled=" + (size != null));
         }
         if (raw == null) {
             try {
@@ -186,6 +205,32 @@ final class FrameSource implements Closeable {
             return null;
         }
         return BitmapUtil.scaleToMaxSide(raw, maxSide);
+    }
+
+    /**
+     * 按最大边算解码目标尺寸（保持比例，且为偶数）。
+     * 注意：getScaledFrameAtTime 会把旋转应用到输出，所以竖屏视频要按「旋转后」的宽高算框，
+     * 否则会得到一个很小的竖图（例如 3840x2160 旋转 90° 后只给出 456x810）。
+     */
+    private int[] scaledSize(int maxSide) {
+        if (maxSide <= 0 || width <= 0 || height <= 0) {
+            return null;
+        }
+        int w = width;
+        int h = height;
+        if (rotation == 90 || rotation == 270) {
+            int t = w;
+            w = h;
+            h = t;
+        }
+        int longSide = Math.max(w, h);
+        if (longSide <= maxSide) {
+            return new int[]{w, h};
+        }
+        double k = (double) maxSide / (double) longSide;
+        int tw = Math.max(2, ((int) ((double) w * k)) & ~1);
+        int th = Math.max(2, ((int) ((double) h * k)) & ~1);
+        return new int[]{tw, th};
     }
 
     /** 时间轴上用的小缩略图（关键帧即可，快） */
