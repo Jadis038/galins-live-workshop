@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用背景：柔和的彩色光斑，为半透明玻璃卡片提供“液态”底色 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:endColor="#E8EFFB"
+                android:startColor="#F7F9FC" />
+        </shape>
+    </item>
+    <item
+        android:bottom="380dp"
+        android:left="-140dp"
+        android:right="120dp"
+        android:top="-180dp">
+        <shape android:shape="oval">
+            <gradient
+                android:centerX="0.45"
+                android:centerY="0.55"
+                android:endColor="#003E8BFF"
+                android:gradientRadius="240dp"
+                android:startColor="#7A3E8BFF"
+                android:type="radial" />
+        </shape>
+    </item>
+    <item
+        android:bottom="120dp"
+        android:left="150dp"
+        android:right="-160dp"
+        android:top="60dp">
+        <shape android:shape="oval">
+            <gradient
+                android:endColor="#00FF3B6B"
+                android:gradientRadius="220dp"
+                android:startColor="#5AFF3B6B"
+                android:type="radial" />
+        </shape>
+    </item>
+    <item
+        android:bottom="-180dp"
+        android:left="60dp"
+        android:right="-120dp"
+        android:top="560dp">
+        <shape android:shape="oval">
+            <gradient
+                android:endColor="#009B5CFF"
+                android:gradientRadius="260dp"
+                android:startColor="#669B5CFF"
+                android:type="radial" />
+        </shape>
+    </item>
+</layer-list>
