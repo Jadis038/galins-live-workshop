@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 权限提示条：琥珀色玻璃 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="16dp" />
+            <solid android:color="#E6FFF3DC" />
+            <stroke
+                android:width="1dp"
+                android:color="#66FFB74D" />
+        </shape>
+    </item>
+</layer-list>
