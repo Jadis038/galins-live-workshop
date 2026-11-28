@@ -82,12 +82,9 @@
 | OPPO Find X10 Pro Max | ColorOS 17 | ✅ 适配 OPPO·一加·真我 | ✅ 含 HDR GainMap 前置项 |
 | Redmi K80 | HyperOS | ✅ 适配 小米·Redmi·POCO | ✅ |
 | Redmi Note12 Turbo | MIUI/HyperOS（旧版 MicroVideo） | ✅ | ✅ |
-| vivo X200 Pro mini（3 张样本） | OriginOS | ✅ 适配 vivo·iQOO | ✅ |
+| vivo X200 Pro mini | OriginOS | ✅ 适配 vivo·iQOO | ✅ |
 | 三星 Galaxy S24 Ultra（HEIC 版） | One UI | ✅ | ✅ 通过 `mpvd` 盒 |
-| iPhone18 Pro / Pro Max（微信「实况+原图」转封装） | iOS | 文件已转为 OPPO 容器 | ✅ |
-| 华为阔直板（微信「实况+原图」转封装） | HarmonyOS | 文件已转为 OPPO 容器 | ✅ |
 
-> 关于微信：安卓端微信发送「实况 + 原图」时，会把 iPhone/华为的实况**重新封装成 OPPO 的 OLive 容器**（XMP 里是 `MotionPhotoOwner="oplus"`）。这也说明「OPPO 格式」的兼容面特别广。
 
 ### B. 结构复刻验证（无真机样本，但字节布局与其原厂规范一致）
 
