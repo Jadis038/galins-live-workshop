@@ -216,7 +216,7 @@ final class VideoTranscoder {
                             // 视频轨加完再加音轨：保证 MP4 里视频轨在前
                             if (aacFormat != null && audioExtractor != null) {
                                 try {
-                                    audioOut = muxer.addTrack(aacFormat);
+                                    audioOut = muxer.addTrack(MotionPhotoWriter.fixAudioFormat(aacFormat));
                                 } catch (Throwable t) {
                                     audioOut = -1;
                                     audioEof = true;
