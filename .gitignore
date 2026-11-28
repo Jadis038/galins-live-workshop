@@ -1,0 +1,22 @@
+﻿# 构建产物
+build/
+*.apk
+*.apks
+*.idsig
+
+# 签名材料（请勿提交私钥）
+keystore/
+*.jks
+*.keystore
+
+# 大体积测试素材
+test/samples/
+test/classes/
+test/sclasses/
+test/*.mp4
+test/*.jpg
+tools/samples/
+
+# IDE
+.idea/
+.vscode/
