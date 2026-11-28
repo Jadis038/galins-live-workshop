@@ -279,7 +279,7 @@ final class MotionPhotoWriter {
             int outAudio = -1;
             if (audioFormat != null) {
                 try {
-                    outAudio = muxer.addTrack(audioFormat);
+                    outAudio = muxer.addTrack(fixAudioFormat(audioFormat));
                 } catch (Throwable t) {
                     outAudio = -1;
                 }
@@ -391,6 +391,73 @@ final class MotionPhotoWriter {
         }
         return outFile;
     }
+
+    /**
+     * 修正音频 MediaFormat 后再交给 MediaMuxer。
+     * 部分厂商视频（如 OPPO 的 HEVC 4K）MediaExtractor 会报告 sample-rate=1、channel-count=3，
+     * 直接丢给 MediaMuxer 会导致音轨时间刻度变成 1Hz（声音被拉长成 1 秒一帧 → 无声/错乱）。
+     */
+    static android.media.MediaFormat fixAudioFormat(android.media.MediaFormat src) {
+        try {
+            int rate = src.containsKey(android.media.MediaFormat.KEY_SAMPLE_RATE)
+                    ? src.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE) : 0;
+            int ch = src.containsKey(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+                    ? src.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT) : 0;
+            java.nio.ByteBuffer csd = null;
+            if (src.containsKey("csd-0")) {
+                csd = src.getByteBuffer("csd-0");
+            }
+            int[] asc = parseAacConfig(csd);
+            if (asc != null) {
+                if (rate <= 1000 || rate > 384000) {
+                    rate = asc[0];
+                }
+                if (ch <= 0 || ch > 8) {
+                    ch = asc[1];
+                }
+            }
+            if (rate <= 1000 || rate > 384000) {
+                rate = 48000;
+            }
+            if (ch <= 0 || ch > 8) {
+                ch = 2;
+            }
+            android.media.MediaFormat out = android.media.MediaFormat.createAudioFormat(
+                    "audio/mp4a-latm", rate, ch);
+            if (csd != null) {
+                java.nio.ByteBuffer copy = csd.duplicate();
+                copy.position(0);
+                out.setByteBuffer("csd-0", copy);
+            }
+            return out;
+        } catch (Throwable t) {
+            return src;
+        }
+    }
+
+    /** 解析 AAC AudioSpecificConfig（csd-0），返回 {采样率, 声道数} */
+    static int[] parseAacConfig(java.nio.ByteBuffer csd) {
+        if (csd == null || csd.remaining() < 2) {
+            return null;
+        }
+        try {
+            java.nio.ByteBuffer b = csd.duplicate();
+            b.position(0);
+            int b0 = b.get() & 0xFF;
+            int b1 = b.get() & 0xFF;
+            int freqIndex = ((b0 & 0x07) << 1) | ((b1 & 0x80) >> 7);
+            int channels = (b1 >> 3) & 0x0F;
+            int[] rates = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,
+                    16000, 12000, 11025, 8000, 7350};
+            if (freqIndex < 0 || freqIndex >= rates.length) {
+                return null;
+            }
+            return new int[]{rates[freqIndex], channels == 0 ? 2 : channels};
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
 
     private static void setOrientationHint(MediaMuxer muxer, int rotation) {
         int r = ((rotation % 360) + 360) % 360;
