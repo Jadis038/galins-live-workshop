@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Галин的实况工坊</string>
+    <string name="subtitle">封面随心挑，时长随心改；Галин制作，永久免费</string>
+
+    <string name="pick_video">① 选择视频（MP4 / MOV / MKV 等）</string>
+    <string name="no_video">尚未选择视频</string>
+    <string name="tap_to_pick">点击上方按钮选择一段视频</string>
+
+    <string name="minus_1s">-1 秒</string>
+    <string name="minus_frame">-1 帧</string>
+    <string name="plus_frame">+1 帧</string>
+    <string name="plus_1s">+1 秒</string>
+    <string name="exact_decode">精确定位帧（慢但准确）</string>
+
+    <string name="use_frame">② 用当前帧当封面</string>
+    <string name="pick_image">用本地图片当封面</string>
+    <string name="rotate">旋转 90°</string>
+    <string name="crop">框选裁切</string>
+    <string name="crop_reset">还原裁切</string>
+    <string name="cover_none">封面：未锁定（默认取当前帧）</string>
+
+    <string name="section_output">③ 输出参数</string>
+    <string name="quality">画质</string>
+    <string name="cover_size">封面</string>
+    <string name="trim_start">起点</string>
+    <string name="trim_len">裁剪</string>
+    <string name="trim_all">全片</string>
+    <string name="trim_3s">3 秒</string>
+    <string name="trim_5s">5 秒</string>
+    <string name="trim_10s">10 秒</string>
+    <string name="clip">时长</string>
+    <string name="live_format">格式</string>
+    <string name="brand_auto_note">输出格式根据手机品牌自动匹配，无需手动选择</string>
+    <string name="fmt_oppo">适配 OPPO · 一加 · realme</string>
+    <string name="fmt_vivo">适配 vivo · iQOO</string>
+    <string name="fmt_xiaomi">适配 小米 · Redmi · POCO</string>
+    <string name="fmt_samsung">适配 三星 Galaxy</string>
+    <string name="fmt_default">默认</string>
+
+    <string name="pick_video_short">选视频</string>
+    <string name="pick_image_short">上传封面</string>
+    <string name="rotate_short">旋转 90°</string>
+    <string name="crop_short">框选裁切</string>
+    <string name="crop_reset_short">还原</string>
+    <string name="preview">预览</string>
+    <string name="generate">导出实况</string>
+    <string name="share">分享</string>
+    <string name="open">打开</string>
+    <string name="busy">处理中，请稍候…</string>
+
+    <string name="perm_missing">未获得“所有文件访问”权限，点击这里去授权（可选，授权后兼容性更好）</string>
+    <string name="perm_ok">已获得“所有文件访问”权限</string>
+
+    <string name="tips">测试支持：阿舍儿、对方正在输入…、猫沐恋风、无暇之人、野原新之助\n软件图标：Ho Wing Own</string>
+    <string name="pick_live_short">选实况</string>
+    <string name="split_title">实况拆解</string>
+    <string name="split_back">‹ 返回</string>
+    <string name="split_loading">正在读取实况照片…</string>
+    <string name="split_save">拆解并保存到相册</string>
+</resources>
