@@ -87,8 +87,12 @@ public class MainActivity extends Activity implements View.OnClickListener {
 
     private static final String[] CLIP_LABELS = {
             "完整视频（默认）",
-            "3 秒（需先裁剪到 ≤3 秒）"
+            "3 秒",
+            "5 秒",
+            "10 秒"
     };
+    /** 与 CLIP_LABELS 一一对应的时长上限（毫秒，0 = 不限） */
+    private static final long[] CLIP_LIMITS_MS = {0L, 3000L, 5000L, 10000L};
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -251,7 +255,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
         // 读取上次的设置
         quality = clampInt(prefs.getInt("quality", 100), 60, 100);
         sizeIndex = clampInt(prefs.getInt("size_index", 0), 0, COVER_SIZES.length - 1);
-        clipMode = clampInt(prefs.getInt("clip_mode", 0), 0, 1);
+        clipMode = clampInt(prefs.getInt("clip_mode", 0), 0, CLIP_LABELS.length - 1);
         formatPick = clampInt(prefs.getInt("format_pick", 0), 0, FORMAT_PICKS.length - 1);
         formatMode = (formatPick <= 0) ? detectBrandFormat() : FORMAT_MODES[formatPick];
 
@@ -393,6 +397,27 @@ public class MainActivity extends Activity implements View.OnClickListener {
 
     // ------------------------------------------------------------ 设置弹窗
 
+    /** 当前预设的视频时长上限（毫秒，0 = 不限） */
+    private long clipLimitMs() {
+        if (clipMode <= 0 || clipMode >= CLIP_LIMITS_MS.length) {
+            return 0L;
+        }
+        return CLIP_LIMITS_MS[clipMode];
+    }
+
+    /** 应用预设：限制时间轴可拉长上限；选 3/5/10 秒时把区间直接设成该长度 */
+    private void applyClipPreset(boolean resetLength) {
+        long limit = clipLimitMs();
+        if (timeline != null) {
+            timeline.setMaxTrimLength(limit);
+            if (limit > 0 && resetLength) {
+                timeline.setTrimLength(limit);
+            }
+        }
+        refreshTimeLabels();
+    }
+
+
     /** 内联的导出设置：初始化 + 监听 + 持久化 */
     private void setupInlineSettings() {
         List<String> clips = new ArrayList<String>();
@@ -403,12 +428,13 @@ public class MainActivity extends Activity implements View.OnClickListener {
                 this, android.R.layout.simple_spinner_item, clips);
         clipAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spClip.setAdapter(clipAdapter);
-        spClip.setSelection(clampInt(clipMode, 0, 1));
+        spClip.setSelection(clampInt(clipMode, 0, CLIP_LABELS.length - 1));
         spClip.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                clipMode = clampInt(position, 0, 1);
+                clipMode = clampInt(position, 0, CLIP_LABELS.length - 1);
                 saveSettings();
+                applyClipPreset(true);
             }
 
             @Override
@@ -749,6 +775,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
                             cropOverlay.setBitmapSize(0, 0);
                             timeline.setThumbs(thumbs);
                             timeline.setVideoDuration(opened.durationMs);
+                            applyClipPreset(true);
                             timeline.setPlayhead(0);
                             timeline.setCover(-1);
                             tvInfo.setText(buildInfoText(opened, name));
@@ -1203,11 +1230,13 @@ public class MainActivity extends Activity implements View.OnClickListener {
         final long trimStartUs = trimStartMs * 1000L;
         final long totalUs = trimLenMs * 1000L;
 
-        if (clipMode == 1 && totalUs > 3_100_000L) {
-            toast("选择「3 秒」时视频需 ≤3 秒");
+        long clipLimit = clipLimitMs();
+        if (clipLimit > 0 && trimLenMs > clipLimit + 120L) {
+            toast("导出时长超过「" + CLIP_LABELS[clipMode] + "」上限");
             postStatus(String.format(Locale.US,
-                    "当前导出区间 %.1f 秒，超过 3 秒。请把时间轴两侧把手往里收，"
-                            + "让区间 ≤3 秒；或在设置里把「时长」改回「完整视频」。", totalUs / 1000000f));
+                    "当前区间 %.1f 秒，超过预设的 %d 秒。请把时间轴把手往里收（只能更短），"
+                            + "或把「时长」改回「完整视频」。",
+                    trimLenMs / 1000f, clipLimit / 1000L));
             return;
         }
 
