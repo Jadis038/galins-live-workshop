@@ -1,8 +1,8 @@
 {
-  "versionCode": 22,
-  "versionName": "3.1",
-  "apkUrl": "https://github.com/Jadis038/galins-live-workshop/releases/download/v3.1/GalinaLiveWorkshop-v3.1.apk",
-  "apkMirror": "https://gh-proxy.com/https://github.com/Jadis038/galins-live-workshop/releases/download/v3.1/GalinaLiveWorkshop-v3.1.apk",
-  "size": "722 KB",
-  "changelog": "v3.1：新增应用内检查更新（启动自动检查，长按「导出实况」可手动检查）；「选视频」「上传封面」改为直接打开相册；修复实况拆解若干边界问题。"
+  "versionCode": 23,
+  "versionName": "3.2",
+  "apkUrl": "https://github.com/Jadis038/galins-live-workshop/releases/download/v3.2/GalinaLiveWorkshop-v3.2.apk",
+  "apkMirror": "https://gh-proxy.com/https://github.com/Jadis038/galins-live-workshop/releases/download/v3.2/GalinaLiveWorkshop-v3.2.apk",
+  "size": "726 KB",
+  "changelog": "v3.2：新增导出时长预设 3 / 5 / 10 秒；选中预设后自动把时间轴区间设成该时长，且只能更短不能更长；时间轴支持整条拖动（长度不变）；点按区间仍可移动播放头。"
 }
