@@ -61,6 +61,8 @@ final class UpdateChecker {
                 + OWNER + "/" + REPO + "/" + BRANCH + "/version.json");
         urls.add("https://gh-proxy.com/https://raw.githubusercontent.com/"
                 + OWNER + "/" + REPO + "/" + BRANCH + "/version.json");
+        urls.add("https://ghfast.top/https://raw.githubusercontent.com/"
+                + OWNER + "/" + REPO + "/" + BRANCH + "/version.json");
         urls.add("https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest");
         return urls;
     }
@@ -195,8 +197,9 @@ final class UpdateChecker {
             urls.add(info.apkMirror);
         }
         if (info.apkUrl.contains("github.com/")) {
-            urls.add("https://ghproxy.net/" + info.apkUrl);
             urls.add("https://gh-proxy.com/" + info.apkUrl);
+            urls.add("https://ghfast.top/" + info.apkUrl);
+            urls.add("https://ghproxy.net/" + info.apkUrl);
         }
         File out = new File(ctx.getCacheDir(), "update_" + info.versionCode + ".apk");
         for (String url : urls) {
