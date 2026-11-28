@@ -51,19 +51,22 @@ final class UpdateChecker {
     private UpdateChecker() {
     }
 
-    /** version.json 的候选地址：先直连 jsDelivr，再 raw，再镜像 */
+    /** version.json 的候选地址：raw 优先（缓存短），jsDelivr 次之，最后镜像；全部带时间戳破缓存 */
     static List<String> manifestUrls() {
+        long t = System.currentTimeMillis();
+        String q = "?t=" + t;
         List<String> urls = new ArrayList<String>();
-        urls.add("https://cdn.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + BRANCH + "/version.json");
-        urls.add("https://fastly.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + BRANCH + "/version.json");
-        urls.add("https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/" + BRANCH + "/version.json");
-        urls.add("https://ghproxy.net/https://raw.githubusercontent.com/"
-                + OWNER + "/" + REPO + "/" + BRANCH + "/version.json");
+        urls.add("https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/" + BRANCH
+                + "/version.json" + q);
+        urls.add("https://cdn.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + BRANCH + "/version.json" + q);
+        urls.add("https://fastly.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + BRANCH + "/version.json" + q);
         urls.add("https://gh-proxy.com/https://raw.githubusercontent.com/"
-                + OWNER + "/" + REPO + "/" + BRANCH + "/version.json");
+                + OWNER + "/" + REPO + "/" + BRANCH + "/version.json" + q);
         urls.add("https://ghfast.top/https://raw.githubusercontent.com/"
-                + OWNER + "/" + REPO + "/" + BRANCH + "/version.json");
-        urls.add("https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest");
+                + OWNER + "/" + REPO + "/" + BRANCH + "/version.json" + q);
+        urls.add("https://ghproxy.net/https://raw.githubusercontent.com/"
+                + OWNER + "/" + REPO + "/" + BRANCH + "/version.json" + q);
+        urls.add("https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest?t=" + t);
         return urls;
     }
 
