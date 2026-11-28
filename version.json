@@ -1,8 +1,8 @@
 {
-  "versionCode": 23,
-  "versionName": "3.2",
-  "apkUrl": "https://github.com/Jadis038/galins-live-workshop/releases/download/v3.2/GalinaLiveWorkshop-v3.2.apk",
-  "apkMirror": "https://gh-proxy.com/https://github.com/Jadis038/galins-live-workshop/releases/download/v3.2/GalinaLiveWorkshop-v3.2.apk",
+  "versionCode": 25,
+  "versionName": "3.4",
+  "apkUrl": "https://github.com/Jadis038/galins-live-workshop/releases/download/v3.4/GalinaLiveWorkshop-v3.4.apk",
+  "apkMirror": "https://gh-proxy.com/https://github.com/Jadis038/galins-live-workshop/releases/download/v3.4/GalinaLiveWorkshop-v3.4.apk",
   "size": "726 KB",
-  "changelog": "v3.2：新增导出时长预设 3 / 5 / 10 秒；选中预设后自动把时间轴区间设成该时长，且只能更短不能更长；时间轴支持整条拖动（长度不变）；点按区间仍可移动播放头。"
+  "changelog": "v3.4：修复部分视频导出后无声（音轨时间刻度解析错误）；修复预览播不出来；抽帧改为按目标尺寸解码，导入与拖动大幅提速；时长预设 3/5/10 秒实际取 2.9/4.9/9.9 秒。"
 }
