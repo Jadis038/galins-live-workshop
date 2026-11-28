@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 底部悬浮操作栏的渐隐底衬（向上透明 → 向下接近背景色） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:centerColor="#D9F2F5FA"
+        android:endColor="#F2F2F5FA"
+        android:startColor="#00F2F5FA" />
+</shape>
