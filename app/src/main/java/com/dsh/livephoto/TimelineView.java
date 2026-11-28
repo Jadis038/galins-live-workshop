@@ -35,6 +35,7 @@ public class TimelineView extends View {
     private static final int DRAG_END = 2;
     private static final int DRAG_PLAYHEAD = 3;
     private static final int DRAG_COVER = 4;
+    private static final int DRAG_SEGMENT = 5;
 
     private final List<Bitmap> thumbs = new ArrayList<Bitmap>();
     private final Paint thumbPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -52,6 +53,9 @@ public class TimelineView extends View {
     private long trimEndMs = 0L;
     private long playheadMs = 0L;
     private long coverMs = -1L;
+    private long maxTrimMs = 0L;     // 0 = 不限
+    private long segmentGrabMs = 0L; // 整条拖动时按下的位置
+    private boolean segmentMoved = false;
 
     private int dragMode = DRAG_NONE;
     private Listener listener;
@@ -111,7 +115,6 @@ public class TimelineView extends View {
     public void setVideoDuration(long ms) {
         durationMs = Math.max(0L, ms);
         trimStartMs = 0L;
-        trimEndMs = durationMs;
         playheadMs = 0L;
         coverMs = -1L;
         invalidate();
@@ -121,11 +124,35 @@ public class TimelineView extends View {
         if (durationMs <= 0) {
             return;
         }
-        trimStartMs = clamp(startMs, 0, durationMs);
-        trimEndMs = clamp(endMs, trimStartMs + 500, durationMs);
-        if (trimEndMs > durationMs) {
-            trimEndMs = durationMs;
+        long[] r = TrimMath.clampToMax(startMs, endMs, durationMs, maxTrimMs);
+        trimStartMs = r[0];
+        trimEndMs = r[1];
+        invalidate();
+    }
+
+    /** 预设时长上限（0 = 不限）：区间只能比它短，不能更长 */
+    public void setMaxTrimLength(long ms) {
+        maxTrimMs = Math.max(0L, ms);
+        if (durationMs > 0) {
+            long[] r = TrimMath.clampToMax(trimStartMs, trimEndMs, durationMs, maxTrimMs);
+            trimStartMs = r[0];
+            trimEndMs = r[1];
         }
+        invalidate();
+    }
+
+    public long getMaxTrimLength() {
+        return maxTrimMs;
+    }
+
+    /** 把裁剪区间设成指定长度（预设选择时调用） */
+    public void setTrimLength(long lengthMs) {
+        if (durationMs <= 0) {
+            return;
+        }
+        long[] r = TrimMath.setLength(trimStartMs, trimEndMs, lengthMs, durationMs, maxTrimMs);
+        trimStartMs = r[0];
+        trimEndMs = r[1];
         invalidate();
     }
 
@@ -266,9 +293,15 @@ public class TimelineView extends View {
                 } else if (Math.abs(x - xe) < slop) {
                     dragMode = DRAG_END;
                 } else {
-                    dragMode = DRAG_PLAYHEAD;
-                    playheadMs = timeForX(x);
-                    notifyPlayhead();
+                    if (x > xs && x < xe) {
+                        dragMode = DRAG_SEGMENT;
+                        segmentGrabMs = timeForX(x);
+                        segmentMoved = false;
+                    } else {
+                        dragMode = DRAG_PLAYHEAD;
+                        playheadMs = timeForX(x);
+                        notifyPlayhead();
+                    }
                 }
                 getParent().requestDisallowInterceptTouchEvent(true);
                 invalidate();
@@ -277,16 +310,25 @@ public class TimelineView extends View {
             case MotionEvent.ACTION_MOVE: {
                 long t = timeForX(x);
                 if (dragMode == DRAG_START) {
-                    trimStartMs = Math.min(t, trimEndMs - 500);
-                    if (trimStartMs < 0) {
-                        trimStartMs = 0;
-                    }
+                    long[] r = TrimMath.resizeStart(trimStartMs, trimEndMs, t, durationMs, maxTrimMs);
+                    trimStartMs = r[0];
+                    trimEndMs = r[1];
                     notifyTrim();
                 } else if (dragMode == DRAG_END) {
-                    trimEndMs = Math.max(t, trimStartMs + 500);
-                    if (trimEndMs > durationMs) {
-                        trimEndMs = durationMs;
+                    long[] r = TrimMath.resizeEnd(trimStartMs, trimEndMs, t, durationMs, maxTrimMs);
+                    trimStartMs = r[0];
+                    trimEndMs = r[1];
+                    notifyTrim();
+                } else if (dragMode == DRAG_SEGMENT) {
+                    long delta = t - segmentGrabMs;
+                    if (delta == 0) {
+                        return true;
                     }
+                    segmentMoved = true;
+                    long[] r = TrimMath.moveSegment(trimStartMs, trimEndMs, delta, durationMs, maxTrimMs);
+                    trimStartMs = r[0];
+                    trimEndMs = r[1];
+                    segmentGrabMs = t;
                     notifyTrim();
                 } else if (dragMode == DRAG_COVER) {
                     coverMs = t;
@@ -300,6 +342,11 @@ public class TimelineView extends View {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
+                // 点按（没拖动）：把播放头移到这里
+                if (dragMode == DRAG_SEGMENT && !segmentMoved) {
+                    playheadMs = timeForX(event.getX());
+                    notifyPlayhead();
+                }
                 dragMode = DRAG_NONE;
                 invalidate();
                 return true;
