@@ -48,7 +48,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
     private static final int REQ_ALL_FILES = 1004;
     private static final int REQ_PICK_LIVE = 1005;
 
-    private static final int PREVIEW_MAX = 1440;
+    private static final int PREVIEW_MAX = 1200;
     private static final int COVER_MAX = 4096;
     private static final int THUMB_COUNT = 12;
     private static final int THUMB_SIDE = 200;
@@ -91,8 +91,8 @@ public class MainActivity extends Activity implements View.OnClickListener {
             "5 秒",
             "10 秒"
     };
-    /** 与 CLIP_LABELS 一一对应的时长上限（毫秒，0 = 不限） */
-    private static final long[] CLIP_LIMITS_MS = {0L, 3000L, 5000L, 10000L};
+    /** 与 CLIP_LABELS 一一对应的时长上限（毫秒，0 = 不限）。3/5/10 秒实际取 2.9/4.9/9.9 秒，留出容器误差余量 */
+    private static final long[] CLIP_LIMITS_MS = {0L, 2900L, 4900L, 9900L};
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -138,6 +138,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
     private int manualRotation = 0;
     private boolean busy = false;
     private boolean previewBusy = false;
+    private int previewSeq = 0;
     private boolean pendingGenerate = false;
     private boolean cropModeActive = false;
     private long coverTimeUs = 0L;
@@ -153,6 +154,13 @@ public class MainActivity extends Activity implements View.OnClickListener {
         @Override
         public void run() {
             requestPreview(false);
+        }
+    };
+
+    private final Runnable exactTask = new Runnable() {
+        @Override
+        public void run() {
+            requestPreview(true);
         }
     };
 
@@ -240,7 +248,10 @@ public class MainActivity extends Activity implements View.OnClickListener {
             public void onPlayheadChanged(long ms) {
                 refreshTimeLabels();
                 ui.removeCallbacks(previewTask);
-                ui.postDelayed(previewTask, 80);
+                // 拖动过程中用关键帧快速出图，停手后再补一帧精确画面
+                ui.postDelayed(previewTask, 50);
+                ui.removeCallbacks(exactTask);
+                ui.postDelayed(exactTask, 420);
             }
 
             @Override
@@ -754,10 +765,16 @@ public class MainActivity extends Activity implements View.OnClickListener {
                 try {
                     fs = new FrameSource(uri);
                     fs.displayName = name;
+                    long t0 = System.currentTimeMillis();
                     fs.open(MainActivity.this);
+                    long t1 = System.currentTimeMillis();
                     final FrameSource opened = fs;
+                    android.util.Log.i("LPS", "open=" + (t1 - t0) + "ms "
+                            + opened.width + "x" + opened.height + " codec=" + opened.codecMime);
+                    // 先把元数据与首帧贴出去，用户立刻能看到画面
                     final Bitmap first = opened.frameAt(0, false, PREVIEW_MAX);
-                    final List<Bitmap> thumbs = buildThumbs(opened);
+                    long t2 = System.currentTimeMillis();
+                    android.util.Log.i("LPS", "first=" + (t2 - t1) + "ms");
                     final FrameSource old = source;
                     ui.post(new Runnable() {
                         @Override
@@ -773,7 +790,6 @@ public class MainActivity extends Activity implements View.OnClickListener {
                             recycleQuietly(coverOriginal);
                             coverOriginal = null;
                             cropOverlay.setBitmapSize(0, 0);
-                            timeline.setThumbs(thumbs);
                             timeline.setVideoDuration(opened.durationMs);
                             applyClipPreset(true);
                             timeline.setPlayhead(0);
@@ -786,25 +802,28 @@ public class MainActivity extends Activity implements View.OnClickListener {
                                 tvPreviewHint.setVisibility(View.VISIBLE);
                                 tvPreviewHint.setText("该视频首帧无法解码");
                             }
-                            postStatus("已载入 " + opened.codecLabel() + "。拖动时间轴选帧，"
-                                    + "拖两侧把手裁剪区间，点「打点」把当前帧设为封面。");
+                            postStatus("已载入 " + opened.codecLabel() + "，正在生成缩略图…");
                             setBusy(false);
                         }
                     });
+                    // 缩略图后台分批生成，边生成边刷新（大视频也不卡）
+                    buildThumbsProgressively(opened);
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
-                            if (old != null) {
-                                final FrameSource o = old;
-                                worker.execute(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        o.close();
-                                    }
-                                });
-                            }
+                            postStatus("已载入 " + opened.codecLabel() + "。拖动时间轴选帧，"
+                                    + "拖两侧把手裁剪区间，点「打点」把当前帧设为封面。");
                         }
                     });
+                    if (old != null) {
+                        final FrameSource o = old;
+                        worker.execute(new Runnable() {
+                            @Override
+                            public void run() {
+                                o.close();
+                            }
+                        });
+                    }
                 } catch (final Throwable t) {
                     if (fs != null) {
                         fs.close();
@@ -820,6 +839,44 @@ public class MainActivity extends Activity implements View.OnClickListener {
                 }
             }
         });
+    }
+
+    /** 分批抽缩略图：每抽 3 张就刷新一次时间轴，避免长时间空白 */
+    private void buildThumbsProgressively(FrameSource fs) {
+        long dur = fs.durationMs;
+        if (dur <= 0) {
+            return;
+        }
+        long t0 = System.currentTimeMillis();
+        List<Bitmap> list = new ArrayList<Bitmap>();
+        final List<Bitmap> shown = new ArrayList<Bitmap>();
+        for (int i = 0; i < THUMB_COUNT; i++) {
+            long t = (long) ((double) i / (double) (THUMB_COUNT - 1) * dur * 1000d);
+            Bitmap bmp = null;
+            try {
+                bmp = fs.thumbAt(Math.max(0, t), THUMB_SIDE);
+            } catch (Throwable ignored) {
+            }
+            if (bmp != null) {
+                list.add(bmp);
+                shown.add(bmp);
+            }
+            if (shown.size() >= 3 || i == THUMB_COUNT - 1) {
+                final List<Bitmap> batch = new ArrayList<Bitmap>(shown);
+                shown.clear();
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (source != fs) {
+                            return;
+                        }
+                        timeline.setThumbs(batch);
+                    }
+                });
+            }
+        }
+        android.util.Log.i("LPS", "thumbs=" + (System.currentTimeMillis() - t0)
+                + "ms count=" + list.size());
     }
 
     private List<Bitmap> buildThumbs(FrameSource fs) {
@@ -1089,6 +1146,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
         ui.removeCallbacks(previewTask);
         previewBusy = true;
         final long timeUs = currentTimeUs();
+        final int mySeq = ++previewSeq;
         worker.execute(new Runnable() {
             @Override
             public void run() {
@@ -1102,6 +1160,10 @@ public class MainActivity extends Activity implements View.OnClickListener {
                     @Override
                     public void run() {
                         previewBusy = false;
+                        if (mySeq != previewSeq) {
+                            recycleQuietly(result);   // 已有更新的请求，丢弃旧帧
+                            return;
+                        }
                         if (result != null) {
                             showPreview(result);
                         }
@@ -1856,7 +1918,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
                     vvPreview.start();
                 }
             });
-            vvPreview.setVideoPath(f.getAbsolutePath());
+            vvPreview.setVideoURI(Uri.fromFile(f));
             postStatus("预览中：正在播放将写入实况的视频片段…");
         } catch (Throwable t) {
             postStatus("播放失败：" + t.getMessage());
