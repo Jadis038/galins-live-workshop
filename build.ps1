@@ -16,8 +16,8 @@ $env:PATH = "$JDK\bin;$BT;$env:PATH"
 
 $MIN_SDK = 21
 $TARGET_SDK = 36
-$VER_CODE = 25
-$VER_NAME = "3.4"
+$VER_CODE = 26
+$VER_NAME = "3.5"
 
 Write-Host "== 0. 清理 ==" -ForegroundColor Cyan
 if (Test-Path $OUT) { Remove-Item -Recurse -Force $OUT }
