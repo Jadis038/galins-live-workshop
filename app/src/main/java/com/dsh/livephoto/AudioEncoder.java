@@ -32,11 +32,10 @@ final class AudioEncoder {
         MediaMuxer muxer = null;
         ParcelFileDescriptor pfd = null;
         boolean success = false;
+        int outTrack = -1;
+        boolean muxerStarted = false;
         try {
-            pfd = ctx.getContentResolver().openFileDescriptor(uri, "r");
-            if (pfd == null) {
-                throw new IOException("无法打开音频文件");
-            }
+            pfd = IoUtil.openReadFd(ctx, uri);
             extractor = new MediaExtractor();
             extractor.setDataSource(pfd.getFileDescriptor());
             int audioTrack = -1;
@@ -64,13 +63,12 @@ final class AudioEncoder {
             if (channels < 1 || channels > 8) {
                 channels = 2;
             }
-
             try {
-                // 尽量让解码器输出 16bit PCM（编码器默认接受 16bit）
                 inFormat.setInteger(MediaFormat.KEY_PCM_ENCODING,
                         android.media.AudioFormat.ENCODING_PCM_16BIT);
             } catch (Throwable ignored) {
             }
+
             decoder = MediaCodec.createDecoderByType(inMime);
             decoder.configure(inFormat, null, null, 0);
             decoder.start();
@@ -79,15 +77,14 @@ final class AudioEncoder {
             outFormat.setInteger(MediaFormat.KEY_AAC_PROFILE,
                     MediaCodecInfo.CodecProfileLevel.AACObjectLC);
             outFormat.setInteger(MediaFormat.KEY_BIT_RATE, 192000);
-            outFormat.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384);
+            outFormat.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 65536);
             encoder = MediaCodec.createEncoderByType("audio/mp4a-latm");
             encoder.configure(outFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            android.util.Log.i("LPS", "aenc: encoder configured");
             encoder.start();
 
             muxer = new MediaMuxer(outFile.getAbsolutePath(),
                     MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            int outTrack = -1;
-            boolean muxerStarted = false;
 
             extractor.selectTrack(audioTrack);
             if (startUs > 0) {
@@ -95,16 +92,22 @@ final class AudioEncoder {
             }
             long baseUs = -1L;
             long limitUs = durationUs > 0 ? durationUs : Long.MAX_VALUE;
-            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            android.util.Log.i("LPS", "aenc: startUs=" + startUs + " limitUs=" + limitUs + " total=" + extractor.getTrackCount());
+            MediaCodec.BufferInfo dInfo = new MediaCodec.BufferInfo();
+            MediaCodec.BufferInfo eInfo = new MediaCodec.BufferInfo();
             boolean inputDone = false;
-            boolean decoderDone = false;
-            long deadline = System.currentTimeMillis() + 120000L;
+            boolean encoderDone = false;
+            int decoded = 0;
+            int encoded = 0;
+            int[] st = new int[]{-1, 0, 0};   // track / started / eos
+            long deadline = System.currentTimeMillis() + 180000L;
+            byte[] chunk = new byte[64 * 1024];
 
-            while (true) {
+            while (!encoderDone) {
                 if (System.currentTimeMillis() > deadline) {
                     throw new IOException("音频编码超时");
                 }
-                // 喂解码器
+                // 1) 喂解码器
                 if (!inputDone) {
                     int inIdx = decoder.dequeueInputBuffer(10_000);
                     if (inIdx >= 0) {
@@ -131,50 +134,52 @@ final class AudioEncoder {
                         }
                     }
                 }
-                // 解码 → 编码
-                int decIdx = decoder.dequeueOutputBuffer(info, 0);
+
+                // 2) 解码输出 → 编码器输入
+                int decIdx = decoder.dequeueOutputBuffer(dInfo, 10_000);
                 if (decIdx >= 0) {
-                    if (info.size > 0) {
+                    boolean eos = (dInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                    if (dInfo.size > 0) {
                         ByteBuffer pcm = decoder.getOutputBuffer(decIdx);
                         if (pcm != null) {
-                            feedEncoder(encoder, pcm, info, sampleRate * channels * 2);
+                            decoded++;
+            decoded++; if (decoded <= 3 || decoded % 100 == 0) { android.util.Log.i("LPS", "aenc: decoded=" + decoded + " size=" + dInfo.size); }
+                            pcm.position(dInfo.offset);
+                            pcm.limit(dInfo.offset + dInfo.size);
+                            long pts = dInfo.presentationTimeUs;
+                            while (pcm.hasRemaining()) {
+                                int inIdx = encoder.dequeueInputBuffer(10_000);
+                                if (inIdx < 0) {
+                                    encoded += drain(encoder, muxer, st, eInfo);
+                                    continue;
+                                }
+                                ByteBuffer in = encoder.getInputBuffer(inIdx);
+                                if (in == null) {
+                                    continue;
+                                }
+                                in.clear();
+                                int n = Math.min(in.remaining(), pcm.remaining());
+                                pcm.get(chunk, 0, n);
+                                in.put(chunk, 0, n);
+                                encoder.queueInputBuffer(inIdx, 0, n, pts, 0);
+                            }
                         }
                     }
                     decoder.releaseOutputBuffer(decIdx, false);
-                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                        decoderDone = true;
+                    if (eos) {
                         encoder.signalEndOfInputStream();
                     }
                 }
-                // 排空编码器
-                while (true) {
-                    int encIdx = encoder.dequeueOutputBuffer(info, 0);
-                    if (encIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                        if (!muxerStarted) {
-                            outTrack = muxer.addTrack(encoder.getOutputFormat());
-                            muxer.start();
-                            muxerStarted = true;
-                        }
-                        continue;
-                    }
-                    if (encIdx < 0) {
-                        break;
-                    }
-                    ByteBuffer buf = encoder.getOutputBuffer(encIdx);
-                    boolean config = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
-                    if (buf != null && info.size > 0 && !config && muxerStarted && outTrack >= 0) {
-                        muxer.writeSampleData(outTrack, buf, info);
-                    }
-                    encoder.releaseOutputBuffer(encIdx, false);
-                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                        success = true;
-                        break;
-                    }
-                }
-                if (success && decoderDone) {
-                    break;
+
+                // 3) 排空编码器
+                encoded += drain(encoder, muxer, st, eInfo);
+                if (st[2] == 1) {
+                    encoderDone = true;
                 }
             }
+            success = true;
+            android.util.Log.i("LPS", "audio encode decoded=" + decoded + " encoded=" + encoded
+                    + " muxerStarted=" + muxerStarted);
         } catch (IOException e) {
             throw e;
         } catch (Throwable t) {
@@ -235,33 +240,37 @@ final class AudioEncoder {
         return outFile;
     }
 
-    /** 把解码出的 PCM 喂进 AAC 编码器（编码器输入缓冲可能不够大，分块写入） */
-    private static void feedEncoder(MediaCodec encoder, ByteBuffer pcm, MediaCodec.BufferInfo info,
-                                     int bytesPerSecond)
-            throws IOException {
-        int offset = 0;
-        int size = info.size;
-        long pts = info.presentationTimeUs;
-        while (offset < size) {
-            int inIdx = encoder.dequeueInputBuffer(10_000);
-            if (inIdx < 0) {
+    /**
+     * 排空编码器输出。state：{trackIndex, muxerStarted, eos}。
+     */
+    private static int drain(MediaCodec encoder, MediaMuxer muxer, int[] state,
+                             MediaCodec.BufferInfo info) {
+        int written = 0;
+        while (true) {
+            int idx = encoder.dequeueOutputBuffer(info, 0);
+            if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                if (state[1] == 0) {
+                    state[0] = muxer.addTrack(encoder.getOutputFormat());
+                    muxer.start();
+                    state[1] = 1;
+                }
                 continue;
             }
-            ByteBuffer inBuf = encoder.getInputBuffer(inIdx);
-            if (inBuf == null) {
-                continue;
+            if (idx < 0) {
+                break;
             }
-            inBuf.clear();
-            int chunk = Math.min(inBuf.remaining(), size - offset);
-            ByteBuffer src = pcm.duplicate();
-            src.position(info.offset + offset);
-            src.limit(info.offset + offset + chunk);
-            inBuf.put(src);
-            boolean last = (offset + chunk) >= size;
-            encoder.queueInputBuffer(inIdx, 0, chunk,
-                    pts + (offset * 1000000L / Math.max(1, bytesPerSecond)),
-                    last ? 0 : MediaCodec.BUFFER_FLAG_PARTIAL_FRAME);
-            offset += chunk;
+            ByteBuffer buf = encoder.getOutputBuffer(idx);
+            boolean config = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
+            if (buf != null && info.size > 0 && !config && state[1] == 1 && state[0] >= 0) {
+                muxer.writeSampleData(state[0], buf, info);
+                written++;
+            }
+            encoder.releaseOutputBuffer(idx, false);
+            if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                state[2] = 1;
+                break;
+            }
         }
+        return written;
     }
 }
