@@ -29,6 +29,16 @@ final class VideoTranscoder {
 
     static File transcode(Context ctx, Uri uri, long startUs, long maxDurationUs, int rotation,
                           File cacheDir) throws IOException {
+        return transcode(ctx, uri, startUs, maxDurationUs, rotation, 0L, 0, null, cacheDir);
+    }
+
+    /**
+     * @param targetBitrate 0 = 用源视频码率；>0 指定码率
+     * @param audioMode     0 = 拷贝源音频；1 = 静音；2 = 用 customAudioFile
+     */
+    static File transcode(Context ctx, Uri uri, long startUs, long maxDurationUs, int rotation,
+                          long targetBitrate, int audioMode, File customAudioFile,
+                          File cacheDir) throws IOException {
         if (startUs < 0) {
             startUs = 0;
         }
@@ -41,6 +51,7 @@ final class VideoTranscoder {
         ParcelFileDescriptor pfd = null;
         ParcelFileDescriptor apfd = null;
         File outFile = new File(cacheDir, "h264_" + System.currentTimeMillis() + ".mp4");
+        File encodedAudio = null;
         boolean success = false;
         try {
             pfd = ctx.getContentResolver().openFileDescriptor(uri, "r");
@@ -83,11 +94,11 @@ final class VideoTranscoder {
                 throw new IOException("视频尺寸异常");
             }
             int bitRate = safeInt(videoFormat, MediaFormat.KEY_BIT_RATE, 8_000_000);
+            if (targetBitrate > 0) {
+                bitRate = (int) Math.min(Integer.MAX_VALUE, targetBitrate);
+            }
             if (bitRate < 1_000_000) {
                 bitRate = 1_000_000;
-            }
-            if (bitRate > 24_000_000) {
-                bitRate = 24_000_000;
             }
             int frameRate = safeInt(videoFormat, MediaFormat.KEY_FRAME_RATE, 30);
             if (frameRate <= 0 || frameRate > 60) {
@@ -107,7 +118,29 @@ final class VideoTranscoder {
 
             // 音轨：先准备好音频提取器（真正的 addTrack 要等视频轨加完，保证视频轨在前）
             MediaFormat aacFormat = null;
-            if (audioFormat != null && audioTrack >= 0) {
+            long audioBaseUs = 0L;
+            if (audioMode == 1) {
+                // 静音：不加音轨
+            } else if (audioMode == 2 && customAudioFile != null) {
+                try {
+                    audioExtractor = new MediaExtractor();
+                    audioExtractor.setDataSource(customAudioFile.getAbsolutePath());
+                    for (int i = 0; i < audioExtractor.getTrackCount(); i++) {
+                        MediaFormat f = audioExtractor.getTrackFormat(i);
+                        String m = f.containsKey(MediaFormat.KEY_MIME)
+                                ? f.getString(MediaFormat.KEY_MIME) : null;
+                        if (m != null && m.startsWith("audio/")) {
+                            audioExtractor.selectTrack(i);
+                            aacFormat = f;
+                            break;
+                        }
+                    }
+                    audioBaseUs = 0L;
+                } catch (Throwable t) {
+                    audioExtractor = null;
+                    aacFormat = null;
+                }
+            } else if (audioFormat != null && audioTrack >= 0) {
                 String amime = audioFormat.containsKey(MediaFormat.KEY_MIME)
                         ? audioFormat.getString(MediaFormat.KEY_MIME) : null;
                 if ("audio/mp4a-latm".equals(amime)) {
@@ -122,6 +155,28 @@ final class VideoTranscoder {
                             }
                             aacFormat = audioFormat;
                         }
+                    } catch (Throwable t) {
+                        audioExtractor = null;
+                        aacFormat = null;
+                    }
+                } else {
+                    // 源音频不是 AAC（如 Opus/AC3）：先转成 AAC 再用
+                    try {
+                        encodedAudio = AudioEncoder.encodeToAac(ctx, uri, startUs,
+                                maxDurationUs, cacheDir);
+                        audioExtractor = new MediaExtractor();
+                        audioExtractor.setDataSource(encodedAudio.getAbsolutePath());
+                        for (int i = 0; i < audioExtractor.getTrackCount(); i++) {
+                            MediaFormat f = audioExtractor.getTrackFormat(i);
+                            String m = f.containsKey(MediaFormat.KEY_MIME)
+                                    ? f.getString(MediaFormat.KEY_MIME) : null;
+                            if (m != null && m.startsWith("audio/")) {
+                                audioExtractor.selectTrack(i);
+                                aacFormat = f;
+                                break;
+                            }
+                        }
+                        audioBaseUs = 0L;
                     } catch (Throwable t) {
                         audioExtractor = null;
                         aacFormat = null;
@@ -257,11 +312,11 @@ final class VideoTranscoder {
                                 break;
                             }
                             long t = audioExtractor.getSampleTime();
-                            if (t < baseUs) {
+                            if (t < audioBaseUs) {
                                 audioExtractor.advance();
                                 continue;
                             }
-                            long rel = t - baseUs;
+                            long rel = t - audioBaseUs;
                             if (maxDurationUs > 0 && rel > maxDurationUs) {
                                 audioEof = true;
                                 break;
@@ -311,10 +366,10 @@ final class VideoTranscoder {
                         }
                         long t = audioExtractor.getSampleTime();
                         audioExtractor.advance();
-                        if (t < baseUs) {
+                        if (t < audioBaseUs) {
                             continue;
                         }
-                        rel = t - baseUs;
+                        rel = t - audioBaseUs;
                         if (maxDurationUs > 0 && rel > maxDurationUs) {
                             break;
                         }
@@ -407,6 +462,10 @@ final class VideoTranscoder {
             if (!success) {
                 //noinspection ResultOfMethodCallIgnored
                 outFile.delete();
+            if (encodedAudio != null) {
+                //noinspection ResultOfMethodCallIgnored
+                encodedAudio.delete();
+            }
             }
         }
         if (outFile.length() <= 0) {
