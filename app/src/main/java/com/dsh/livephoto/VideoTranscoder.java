@@ -29,16 +29,24 @@ final class VideoTranscoder {
 
     static File transcode(Context ctx, Uri uri, long startUs, long maxDurationUs, int rotation,
                           File cacheDir) throws IOException {
-        return transcode(ctx, uri, startUs, maxDurationUs, rotation, 0L, 0, null, cacheDir);
+        return transcode(ctx, uri, startUs, maxDurationUs, rotation, 0L, 0, null, 0, cacheDir);
+    }
+
+    static File transcode(Context ctx, Uri uri, long startUs, long maxDurationUs, int rotation,
+                          long targetBitrate, int audioMode, File customAudioFile,
+                          File cacheDir) throws IOException {
+        return transcode(ctx, uri, startUs, maxDurationUs, rotation, targetBitrate, audioMode,
+                customAudioFile, 0, cacheDir);
     }
 
     /**
      * @param targetBitrate 0 = 用源视频码率；>0 指定码率
      * @param audioMode     0 = 拷贝源音频；1 = 静音；2 = 用 customAudioFile
+     * @param maxSide       >0 时把输出长边缩到该值（编码器不支持原分辨率时的兜底）
      */
     static File transcode(Context ctx, Uri uri, long startUs, long maxDurationUs, int rotation,
                           long targetBitrate, int audioMode, File customAudioFile,
-                          File cacheDir) throws IOException {
+                          int maxSide, File cacheDir) throws IOException {
         if (startUs < 0) {
             startUs = 0;
         }
@@ -54,7 +62,7 @@ final class VideoTranscoder {
         File encodedAudio = null;
         boolean success = false;
         try {
-            pfd = ctx.getContentResolver().openFileDescriptor(uri, "r");
+            pfd = IoUtil.openReadFd(ctx, uri);
             if (pfd == null) {
                 throw new IOException("无法打开视频");
             }
@@ -93,6 +101,15 @@ final class VideoTranscoder {
             if (width < 16 || height < 16) {
                 throw new IOException("视频尺寸异常");
             }
+            if (maxSide > 0) {
+                int longSide = Math.max(width, height);
+                if (longSide > maxSide) {
+                    double k = (double) maxSide / (double) longSide;
+                    width = Math.max(2, ((int) (width * k)) & ~1);
+                    height = Math.max(2, ((int) (height * k)) & ~1);
+                    android.util.Log.i("LPS", "transcode downscale -> " + width + "x" + height);
+                }
+            }
             int bitRate = safeInt(videoFormat, MediaFormat.KEY_BIT_RATE, 8_000_000);
             if (targetBitrate > 0) {
                 bitRate = (int) Math.min(Integer.MAX_VALUE, targetBitrate);
@@ -105,6 +122,7 @@ final class VideoTranscoder {
                 frameRate = 30;
             }
 
+            bitRate = clampToEncoderBitrate(width, height, frameRate, bitRate);
             MediaFormat outFormat = MediaFormat.createVideoFormat("video/avc", width, height);
             outFormat.setInteger(MediaFormat.KEY_COLOR_FORMAT,
                     MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
@@ -145,7 +163,7 @@ final class VideoTranscoder {
                         ? audioFormat.getString(MediaFormat.KEY_MIME) : null;
                 if ("audio/mp4a-latm".equals(amime)) {
                     try {
-                        apfd = ctx.getContentResolver().openFileDescriptor(uri, "r");
+                        apfd = IoUtil.openReadFd(ctx, uri);
                         if (apfd != null) {
                             audioExtractor = new MediaExtractor();
                             audioExtractor.setDataSource(apfd.getFileDescriptor());
@@ -208,6 +226,8 @@ final class VideoTranscoder {
             boolean encoderDone = false;
             int videoOut = -1;
             long lastVideoUs = 0L;
+            int framesRendered = 0;
+            int framesEncoded = 0;
 
             MediaCodec.BufferInfo decInfo = new MediaCodec.BufferInfo();
             MediaCodec.BufferInfo outInfo = new MediaCodec.BufferInfo();
@@ -253,15 +273,16 @@ final class VideoTranscoder {
                 // 2) 解码输出渲染到编码器的输入 Surface
                 int decIdx = decoder.dequeueOutputBuffer(decInfo, 0);
                 if (decIdx >= 0) {
-                    boolean render = decInfo.size > 0;
-                    decoder.releaseOutputBuffer(decIdx, render);
-                    if ((decInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                            && !eosSignalled) {
+                    // 关键：Surface 模式下解码输出 buffer 的 size 通常为 0，
+                    // 必须对所有非 EOS 的输出都渲染，否则编码器拿不到帧（导出视频为空轨）。
+                    boolean eos = (decInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                    decoder.releaseOutputBuffer(decIdx, !eos);
+                    if (!eos) { framesRendered++; }
+                    if (eos && !eosSignalled) {
                         encoder.signalEndOfInputStream();
                         eosSignalled = true;
                     }
                 }
-
                 // 3) 排空编码器（写视频轨）
                 while (true) {
                     int encIdx = encoder.dequeueOutputBuffer(outInfo, 0);
@@ -291,6 +312,7 @@ final class VideoTranscoder {
                     boolean isConfig = (outInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
                     if (outBuf != null && outInfo.size > 0 && !isConfig && muxerStarted && videoOut >= 0) {
                         muxer.writeSampleData(videoOut, outBuf, outInfo);
+                        framesEncoded++;
                         if (outInfo.presentationTimeUs > lastVideoUs) {
                             lastVideoUs = outInfo.presentationTimeUs;
                         }
@@ -347,6 +369,7 @@ final class VideoTranscoder {
                 }
             }
 
+            android.util.Log.i("LPS", "transcode frames rendered=" + framesRendered + " encoded=" + framesEncoded + " bitrate=" + bitRate);
             if (!muxerStarted) {
                 throw new IOException("编码器没有输出任何数据");
             }
@@ -390,6 +413,10 @@ final class VideoTranscoder {
                 }
             }
 
+            if (framesEncoded <= 0) {
+                // 编码器没有输出画面（常见于 10bit HEVC 源喂 8bit AVC 编码器）
+                throw new IOException("编码器未输出画面（源可能是 10bit HEVC），已回退");
+            }
             muxer.stop();
             success = true;
         } catch (IOException e) {
@@ -475,6 +502,44 @@ final class VideoTranscoder {
         }
         return outFile;
     }
+
+    /** 把目标码率收敛到编码器实际支持范围内（部分编码器超范围会直接不出帧） */
+    private static int clampToEncoderBitrate(int width, int height, int frameRate, int bitRate) {
+        try {
+            android.media.MediaCodecList list =
+                    new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS);
+            for (android.media.MediaCodecInfo ci : list.getCodecInfos()) {
+                if (!ci.isEncoder()) {
+                    continue;
+                }
+                for (String type : ci.getSupportedTypes()) {
+                    if (!"video/avc".equalsIgnoreCase(type)) {
+                        continue;
+                    }
+                    android.media.MediaCodecInfo.VideoCapabilities vc =
+                            ci.getCapabilitiesForType(type).getVideoCapabilities();
+                    if (!vc.isSizeSupported(width, height)) {
+                        continue;
+                    }
+                    android.util.Range<Integer> range = vc.getBitrateRange();
+                    int max = range.getUpper();
+                    int min = range.getLower();
+                    int clamped = Math.min(bitRate, max);
+                    clamped = Math.max(clamped, min);
+                    if (clamped != bitRate) {
+                        android.util.Log.i("LPS", "bitrate clamped " + bitRate + " -> " + clamped
+                                + " (range " + min + "-" + max + ")");
+                    } else {
+                        android.util.Log.i("LPS", "bitrate " + clamped + " within " + min + "-" + max);
+                    }
+                    return clamped;
+                }
+            }
+        } catch (Throwable t) {
+        }
+        return bitRate;
+    }
+
 
     private static int safeInt(MediaFormat f, String key, int def) {
         try {
