@@ -63,7 +63,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
     /** 封面：跟随视频；自定义封面时可保持其原分辨率 */
     private static final String[] COVER_MODE_LABELS = {"跟随视频", "保持封面分辨率"};
     /** 音频：原声 / 静音 / 自定义音频文件 */
-    private static final String[] AUDIO_LABELS = {"原声", "静音", "自定义音频"};
+    private static final String[] AUDIO_LABELS = {"原声", "静音", "自定义音频（实验性）"};
     /** 下拉索引 0 = 自动检测；其余为强制指定 */
     private static final int[] FORMAT_MODES = {
             -2,
@@ -99,6 +99,8 @@ public class MainActivity extends Activity implements View.OnClickListener {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    /** 更新检查单独一个线程，避免阻塞视频打开/预览 */
+    private final ExecutorService netWorker = Executors.newSingleThreadExecutor();
     private SharedPreferences prefs;
 
     private TextView tvInfo;
@@ -149,6 +151,11 @@ public class MainActivity extends Activity implements View.OnClickListener {
     private long coverTimeUs = 0L;
     private Uri lastUri;
     private Uri pendingVideoUri;
+    /** 仅调试用：通过 intent extra 强制码率 */
+    private long debugForceBitrate = 0L;
+    private int debugMaxSide = 0;
+    private String debugAudioPath;
+    private boolean debugAutoExport;
 
     @Deprecated
     private int quality = 100;
@@ -311,6 +318,14 @@ public class MainActivity extends Activity implements View.OnClickListener {
     }
 
     private void handleIntent(Intent intent) {
+        if (intent != null) {
+            debugForceBitrate = intent.getLongExtra("forceBitrate", 0L);
+            debugMaxSide = intent.getIntExtra("maxSide", 0);
+            debugAudioPath = intent.getStringExtra("audioPath");
+            debugAutoExport = intent.getBooleanExtra("autoExport", false);
+            android.util.Log.i("LPS", "forceBitrate=" + debugForceBitrate);
+        }
+        android.util.Log.i("LPS", "handleIntent action=" + (intent == null ? "null" : intent.getAction()) + " data=" + (intent == null ? "null" : String.valueOf(intent.getData())));
         if (intent == null) {
             return;
         }
@@ -435,9 +450,25 @@ public class MainActivity extends Activity implements View.OnClickListener {
         return CLIP_LIMITS_MS[clipMode];
     }
 
+    /** 源视频码率（KEY_BIT_RATE 缺失时用文件大小/时长估算） */
+    private long estimateSourceBitrate(FrameSource fs) {
+        if (fs == null) {
+            return 0L;
+        }
+        if (fs.bitrate > 0) {
+            return fs.bitrate;
+        }
+        if (fs.sizeBytes > 0 && fs.durationMs > 0) {
+            return fs.sizeBytes * 8L * 1000L / Math.max(1L, fs.durationMs);
+        }
+        return 0L;
+    }
+
+
     /** 应用预设：限制时间轴可拉长上限；选 3/5/10 秒时把区间直接设成该长度 */
     private void applyClipPreset(boolean resetLength) {
         long limit = clipLimitMs();
+        android.util.Log.i("LPS", "applyClipPreset clipMode=" + clipMode + " limit=" + limit);
         if (timeline != null) {
             timeline.setMaxTrimLength(limit);
             if (limit > 0 && resetLength) {
@@ -821,6 +852,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
 
     /** 打开视频；若 Uri 打不开（权限/特殊 provider），复制到缓存后重试 */
     private FrameSource openSourceWithFallback(Uri uri, String name) throws java.io.IOException {
+        android.util.Log.i("LPS", "openSourceWithFallback uri=" + uri);
         try {
             FrameSource fs = new FrameSource(uri);
             fs.displayName = name;
@@ -828,6 +860,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
             return fs;
         } catch (java.io.IOException first) {
             File cache = copyUriToCache(uri);
+            android.util.Log.i("LPS", "fallback copy to cache");
             FrameSource fs = new FrameSource(Uri.fromFile(cache));
             fs.displayName = name;
             fs.open(this);
@@ -839,7 +872,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
         java.io.InputStream in = null;
         java.io.OutputStream out = null;
         try {
-            in = getContentResolver().openInputStream(uri);
+            in = IoUtil.openRead(this, uri);
             if (in == null) {
                 throw new java.io.IOException("无法读取该视频");
             }
@@ -859,6 +892,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
     }
 
     private void onVideoPicked(final Uri uri) {
+        android.util.Log.i("LPS", "onVideoPicked uri=" + uri + " busy=" + busy);
         if (busy) {
             // 忙的时候先记下来，空闲后自动接着加载，避免"选了没反应"
             pendingVideoUri = uri;
@@ -875,6 +909,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
                 FrameSource fs = null;
                 try {
                     long t0 = System.currentTimeMillis();
+                    android.util.Log.i("LPS", "worker start openSourceWithFallback");
                     fs = openSourceWithFallback(uri, name);
                     long t1 = System.currentTimeMillis();
                     final FrameSource opened = fs;
@@ -912,6 +947,23 @@ public class MainActivity extends Activity implements View.OnClickListener {
                                 tvPreviewHint.setText("该视频首帧无法解码");
                             }
                             postStatus("已载入 " + opened.codecLabel() + "，正在生成缩略图…");
+                            if (debugAudioPath != null) {
+                                audioUri = Uri.fromFile(new File(debugAudioPath));
+                                audioName = new File(debugAudioPath).getName();
+                                audioDurationMs = 60000L;
+                                audioStartMs = 0L;
+                                audioLenMs = Math.min(10000L, Math.max(1000L, opened.durationMs));
+                                audioMode = 2;
+                                updateAudioUi();
+                            }
+                            if (debugAutoExport) {
+                                ui.postDelayed(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        startGenerate();
+                                    }
+                                }, 1200);
+                            }
                             updateAudioUi();
                             setBusy(false);
                         }
@@ -1374,6 +1426,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
     }
 
     private void startGenerate() {
+        android.util.Log.i("LPS", "startGenerate busy=" + busy + " src=" + (source != null) + " uri=" + (videoUri != null) + " audioMode=" + audioMode + " audio=" + audioUri);
         if (source == null || videoUri == null) {
             toast("请先选择视频");
             return;
@@ -1472,7 +1525,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
                     File transcoded = null;
                     final String sourceAudioInfo = probeAudioOfUri(vUri);
                     try {
-                        long srcBitrate = fs.bitrate > 0 ? fs.bitrate : 0L;
+                        long srcBitrate = debugForceBitrate > 0 ? debugForceBitrate : estimateSourceBitrate(fs);
                         long targetBitrate = qualityMode == 1
                                 ? (srcBitrate > 0 ? Math.max(2_000_000L, srcBitrate / 2) : 0L)
                                 : srcBitrate;
@@ -1487,7 +1540,8 @@ public class MainActivity extends Activity implements View.OnClickListener {
                                             audioStartMs * 1000L, audioLenMs * 1000L, getCacheDir());
                                 } catch (Throwable ae) {
                                     customAudioFile = null;
-                                    audioPlan = 1;
+                                    audioPlan = 0;   // 自定义音频失败 → 回退原声
+                                    android.util.Log.i("LPS", "custom audio failed: " + ae);
                                     postStatus("自定义音频准备失败，已改为静音：" + ae.getMessage());
                                 }
                             }
@@ -1495,7 +1549,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
                         transcoded = VideoTranscoder.transcode(MainActivity.this, vUri,
                                 trimStartUs, trimLenMs > 0 ? totalUs : -1L,
                                 fs.rotationDegrees(), targetBitrate, audioPlan, customAudioFile,
-                                getCacheDir());
+                                debugMaxSide, getCacheDir());
                         payloadNote = "视频：H.264 转码（" + probeAudioOfFile(transcoded)
                                 + "，源：" + sourceAudioInfo + "）";
                     } catch (Throwable te) {
@@ -1802,7 +1856,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
             return;
         }
         updateChecking = true;
-        worker.execute(new Runnable() {
+        netWorker.execute(new Runnable() {
             @Override
             public void run() {
                 final UpdateChecker.Info info;
@@ -1832,7 +1886,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
 
     private void checkUpdateManually() {
         toast("正在检查更新…");
-        worker.execute(new Runnable() {
+        netWorker.execute(new Runnable() {
             @Override
             public void run() {
                 final UpdateChecker.Info info = UpdateChecker.check(MainActivity.this);
@@ -1890,7 +1944,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
             pd.show();
         } catch (Throwable ignored) {
         }
-        worker.execute(new Runnable() {
+        netWorker.execute(new Runnable() {
             @Override
             public void run() {
                 final File apk = UpdateChecker.download(MainActivity.this, info,
@@ -2011,7 +2065,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
                 android.media.MediaExtractor ex = null;
                 android.os.ParcelFileDescriptor pfd = null;
                 try {
-                    pfd = getContentResolver().openFileDescriptor(uri, "r");
+                    pfd = IoUtil.openReadFd(MainActivity.this, uri);
                     if (pfd != null) {
                         ex = new android.media.MediaExtractor();
                         ex.setDataSource(pfd.getFileDescriptor());
@@ -2141,7 +2195,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
             public void run() {
                 File tmpOut = null;
                 try {
-                    long srcBitrate = fs.bitrate > 0 ? fs.bitrate : 0L;
+                    long srcBitrate = debugForceBitrate > 0 ? debugForceBitrate : estimateSourceBitrate(fs);
                     long targetBitrate = qualityMode == 1
                             ? (srcBitrate > 0 ? Math.max(2_000_000L, srcBitrate / 2) : 0L)
                             : srcBitrate;
@@ -2155,14 +2209,28 @@ public class MainActivity extends Activity implements View.OnClickListener {
                                 customAudio = AudioEncoder.encodeToAac(MainActivity.this, audioUri,
                                         audioStartMs * 1000L, audioLenMs * 1000L, getCacheDir());
                             } catch (Throwable ae) {
+                                    android.util.Log.i("LPS", "custom audio failed: " + ae);
                                 audioPlan = 1;
                             }
                         }
                     }
+                    android.util.Log.i("LPS", "preview transcode bitrate=" + targetBitrate + " audioPlan=" + audioPlan + " len=" + lenMs);
                     // 预览走与导出完全相同的转码参数，保证"所见即所得"
-                    tmpOut = VideoTranscoder.transcode(MainActivity.this, videoUri,
-                            startMs * 1000L, lenMs * 1000L, fs.rotationDegrees(),
-                            targetBitrate, audioPlan, customAudio, getCacheDir());
+                    try {
+                        tmpOut = VideoTranscoder.transcode(MainActivity.this, videoUri,
+                                startMs * 1000L, lenMs * 1000L, fs.rotationDegrees(),
+                                targetBitrate, audioPlan, customAudio, debugMaxSide, getCacheDir());
+                    } catch (Throwable te) {
+                        android.util.Log.i("LPS", "preview transcode failed: " + te.getMessage());
+                        tmpOut = null;
+                    }
+                    if (tmpOut == null) {
+                        // 编码器不支持（如 10bit HEVC 源）：预览回退为无损转封装
+                        tmpOut = MotionPhotoWriter.remuxToMp4(MainActivity.this, videoUri,
+                                startMs * 1000L, lenMs * 1000L, fs.rotationDegrees(),
+                                getCacheDir());
+                    }
+                    android.util.Log.i("LPS", "preview transcode ok size=" + (tmpOut == null ? -1 : tmpOut.length()));
                     final File f = tmpOut;
                     ui.post(new Runnable() {
                         @Override
@@ -2262,7 +2330,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
         android.media.MediaExtractor ex = null;
         android.os.ParcelFileDescriptor pfd = null;
         try {
-            pfd = getContentResolver().openFileDescriptor(uri, "r");
+            pfd = IoUtil.openReadFd(this, uri);
             if (pfd == null) {
                 return "?";
             }
