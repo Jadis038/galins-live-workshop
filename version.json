@@ -1,8 +1,8 @@
 {
-  "versionCode": 27,
-  "versionName": "3.6",
-  "apkUrl": "https://github.com/Jadis038/galins-live-workshop/releases/download/v3.6/GalinaLiveWorkshop-v3.6.apk",
-  "apkMirror": "https://gh-proxy.com/https://github.com/Jadis038/galins-live-workshop/releases/download/v3.6/GalinaLiveWorkshop-v3.6.apk",
+  "versionCode": 28,
+  "versionName": "3.7",
+  "apkUrl": "https://github.com/Jadis038/galins-live-workshop/releases/download/v3.7/GalinaLiveWorkshop-v3.7.apk",
+  "apkMirror": "https://gh-proxy.com/https://github.com/Jadis038/galins-live-workshop/releases/download/v3.7/GalinaLiveWorkshop-v3.7.apk",
   "size": "746 KB",
-  "changelog": "v3.6：修复选完视频久等/重选、时长变 0.5 秒、预览需点两次、三星等机型导出视频空轨、10bit HEVC 无法转码（回退 HEVC 直通并保持码率）、file:// 视频打不开；新增音频三态与画质/封面新选项。"
+  "changelog": "v3.7：更新机制调整——默认走镜像（gh-proxy/ghfast/ghproxy/jsDelivr），检测到 VPN 时走 GitHub 直连；修复选完视频久等、时长变 0.5 秒、预览需点两次、三星等机型导出视频空轨、10bit HEVC 回退、file:// 视频打不开；新增音频三态与画质/封面选项。"
 }
