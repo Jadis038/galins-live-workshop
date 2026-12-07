@@ -1,8 +1,8 @@
 {
-  "versionCode": 26,
-  "versionName": "3.5",
-  "apkUrl": "https://github.com/Jadis038/galins-live-workshop/releases/download/v3.5/GalinaLiveWorkshop-v3.5.apk",
-  "apkMirror": "https://gh-proxy.com/https://github.com/Jadis038/galins-live-workshop/releases/download/v3.5/GalinaLiveWorkshop-v3.5.apk",
-  "size": "738 KB",
-  "changelog": "v3.5：新增音频三态（原声/静音/自定义音频，自定义音频可裁剪）；画质改为原画质/低画质（按目标码率导出）；封面可选保持原分辨率（仅自定义封面）；选视频直接从相册打开；修复选完视频需重选、预览要点两次、预览与导出不一致。"
+  "versionCode": 27,
+  "versionName": "3.6",
+  "apkUrl": "https://github.com/Jadis038/galins-live-workshop/releases/download/v3.6/GalinaLiveWorkshop-v3.6.apk",
+  "apkMirror": "https://gh-proxy.com/https://github.com/Jadis038/galins-live-workshop/releases/download/v3.6/GalinaLiveWorkshop-v3.6.apk",
+  "size": "746 KB",
+  "changelog": "v3.6：修复选完视频久等/重选、时长变 0.5 秒、预览需点两次、三星等机型导出视频空轨、10bit HEVC 无法转码（回退 HEVC 直通并保持码率）、file:// 视频打不开；新增音频三态与画质/封面新选项。"
 }
