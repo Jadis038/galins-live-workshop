@@ -52,21 +52,63 @@ final class UpdateChecker {
     }
 
     /** version.json 的候选地址：raw 优先（缓存短），jsDelivr 次之，最后镜像；全部带时间戳破缓存 */
-    static List<String> manifestUrls() {
+    /** 是否检测到 VPN（决定更新源顺序：VPN 走 GitHub 直连，否则默认走镜像） */
+    static boolean isVpnActive(Context ctx) {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                    ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) {
+                return false;
+            }
+            if (Build.VERSION.SDK_INT >= 21) {
+                for (android.net.Network n : cm.getAllNetworks()) {
+                    android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+                    if (caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) {
+                        return true;
+                    }
+                }
+            }
+            try {
+                android.net.NetworkInfo ni = cm.getActiveNetworkInfo();
+                if (ni != null && ni.getType() == android.net.ConnectivityManager.TYPE_VPN) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /** version.json 的候选地址：无 VPN 默认镜像优先；有 VPN 走 GitHub 直连优先 */
+    static List<String> manifestUrls(Context ctx) {
         long t = System.currentTimeMillis();
         String q = "?t=" + t;
-        List<String> urls = new ArrayList<String>();
-        urls.add("https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/" + BRANCH
+        boolean vpn = isVpnActive(ctx);
+        List<String> direct = new ArrayList<String>();
+        direct.add("https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/" + BRANCH
                 + "/version.json" + q);
-        urls.add("https://cdn.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + BRANCH + "/version.json" + q);
-        urls.add("https://fastly.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + BRANCH + "/version.json" + q);
-        urls.add("https://gh-proxy.com/https://raw.githubusercontent.com/"
+        direct.add("https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest?t=" + t);
+        List<String> mirror = new ArrayList<String>();
+        mirror.add("https://gh-proxy.com/https://raw.githubusercontent.com/"
                 + OWNER + "/" + REPO + "/" + BRANCH + "/version.json" + q);
-        urls.add("https://ghfast.top/https://raw.githubusercontent.com/"
+        mirror.add("https://ghfast.top/https://raw.githubusercontent.com/"
                 + OWNER + "/" + REPO + "/" + BRANCH + "/version.json" + q);
-        urls.add("https://ghproxy.net/https://raw.githubusercontent.com/"
+        mirror.add("https://ghproxy.net/https://raw.githubusercontent.com/"
                 + OWNER + "/" + REPO + "/" + BRANCH + "/version.json" + q);
-        urls.add("https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest?t=" + t);
+        mirror.add("https://cdn.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + BRANCH
+                + "/version.json" + q);
+        mirror.add("https://fastly.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@" + BRANCH
+                + "/version.json" + q);
+        List<String> urls = new ArrayList<String>();
+        if (vpn) {
+            urls.addAll(direct);
+            urls.addAll(mirror);
+        } else {
+            urls.addAll(mirror);
+            urls.addAll(direct);
+        }
+        android.util.Log.i("LPS", "update source=" + (vpn ? "github(vpn)" : "mirror"));
         return urls;
     }
 
@@ -92,7 +134,7 @@ final class UpdateChecker {
     static Info check(Context ctx) {
         int local = installedVersionCode(ctx);
         Info best = null;
-        for (String url : manifestUrls()) {
+        for (String url : manifestUrls(ctx)) {
             String body = fetchText(url);
             if (body == null || body.length() == 0) {
                 continue;
@@ -192,18 +234,38 @@ final class UpdateChecker {
 
     /** 依次尝试直连与镜像下载 APK，返回本地文件；失败返回 null */
     static File download(Context ctx, Info info, Progress progress) {
-        List<String> urls = new ArrayList<String>();
+        boolean vpn = isVpnActive(ctx);
+        List<String> direct = new ArrayList<String>();
+        List<String> mirror = new ArrayList<String>();
         if (info.apkUrl.length() > 0) {
-            urls.add(info.apkUrl);
+            if (vpn) {
+                direct.add(info.apkUrl);
+            } else if (info.apkUrl.contains("github.com/")) {
+                mirror.add("https://gh-proxy.com/" + info.apkUrl);
+            } else {
+                mirror.add(info.apkUrl);
+            }
         }
         if (info.apkMirror != null && info.apkMirror.length() > 0) {
-            urls.add(info.apkMirror);
+            mirror.add(info.apkMirror);
         }
         if (info.apkUrl.contains("github.com/")) {
-            urls.add("https://gh-proxy.com/" + info.apkUrl);
-            urls.add("https://ghfast.top/" + info.apkUrl);
-            urls.add("https://ghproxy.net/" + info.apkUrl);
+            mirror.add("https://ghfast.top/" + info.apkUrl);
+            mirror.add("https://ghproxy.net/" + info.apkUrl);
+            if (vpn) {
+                direct.add(info.apkUrl);
+            }
         }
+        List<String> urls = new ArrayList<String>();
+        if (vpn) {
+            urls.addAll(direct);
+            urls.addAll(mirror);
+        } else {
+            urls.addAll(mirror);
+            urls.addAll(direct);
+        }
+        android.util.Log.i("LPS", "apk download: source=" + (vpn ? "github(vpn)" : "mirror")
+                + " urls=" + urls.size());
         File out = new File(ctx.getCacheDir(), "update_" + info.versionCode + ".apk");
         for (String url : urls) {
             if (downloadTo(url, out, progress)) {
