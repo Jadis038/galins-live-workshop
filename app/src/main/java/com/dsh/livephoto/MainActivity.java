@@ -47,6 +47,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
     private static final int REQ_PERM = 1003;
     private static final int REQ_ALL_FILES = 1004;
     private static final int REQ_PICK_LIVE = 1005;
+    private static final int REQ_AUDIO = 1006;
 
     private static final int PREVIEW_MAX = 1200;
     private static final int COVER_MAX = 4096;
@@ -57,10 +58,12 @@ public class MainActivity extends Activity implements View.OnClickListener {
     private static final int COARSE_STEP_MS = 1000;
 
     /** 0 = 跟随视频原分辨率 */
-    private static final int[] COVER_SIZES = {0, 1080, 1440, 1920, 2560, 3840};
-    private static final String[] COVER_LABELS = {
-            "跟随视频", "1080 px", "1440 px", "1920 px", "2560 px", "3840 px"
-    };
+    /** 画质：原画质 = 与源视频同码率；低画质 = 约 50% 码率 */
+    private static final String[] QUALITY_LABELS = {"原画质（同源码率）", "低画质（≈50% 码率）"};
+    /** 封面：跟随视频；自定义封面时可保持其原分辨率 */
+    private static final String[] COVER_MODE_LABELS = {"跟随视频", "保持封面分辨率"};
+    /** 音频：原声 / 静音 / 自定义音频文件 */
+    private static final String[] AUDIO_LABELS = {"原声", "静音", "自定义音频"};
     /** 下拉索引 0 = 自动检测；其余为强制指定 */
     private static final int[] FORMAT_MODES = {
             -2,
@@ -118,13 +121,15 @@ public class MainActivity extends Activity implements View.OnClickListener {
     private Button btnPreview;
     private Button btnPickLive;
     private android.widget.VideoView vvPreview;
-    private SeekBar sbQuality;
-    private SeekBar sbSize;
-    private TextView tvQualityVal;
-    private TextView tvSizeVal;
+    private Spinner spQuality;
+    private Spinner spCover;
+    private Spinner spAudio;
+    private Button btnPickAudio;
+    private TextView tvAudioInfo;
     private Spinner spClip;
     private TextView tvBrand;
-    private Spinner spFormat;    private Button btnMinus1s;
+    private Spinner spFormat;
+    private Button btnMinus1s;
     private Button btnMinusFrame;
     private Button btnPlusFrame;
     private Button btnPlus1s;
@@ -143,9 +148,21 @@ public class MainActivity extends Activity implements View.OnClickListener {
     private boolean cropModeActive = false;
     private long coverTimeUs = 0L;
     private Uri lastUri;
+    private Uri pendingVideoUri;
 
+    @Deprecated
     private int quality = 100;
-    private int sizeIndex = 0;
+    /** 0 = 原画质，1 = 低画质 */
+    private int qualityMode = 0;
+    /** 0 = 跟随视频，1 = 保持封面分辨率（仅自定义封面） */
+    private int coverMode = 0;
+    /** 0 = 原声，1 = 静音，2 = 自定义音频 */
+    private int audioMode = 0;
+    private Uri audioUri;
+    private String audioName = "";
+    private long audioDurationMs = 0L;
+    private long audioStartMs = 0L;
+    private long audioLenMs = 0L;
     private int clipMode = 0;
     private int formatMode = -1;
     private int formatPick = 0;
@@ -197,10 +214,11 @@ public class MainActivity extends Activity implements View.OnClickListener {
         btnPreview = (Button) findViewById(R.id.btnPreview);
         btnPickLive = (Button) findViewById(R.id.btnPickLive);
         vvPreview = (android.widget.VideoView) findViewById(R.id.vvPreview);
-        sbQuality = (SeekBar) findViewById(R.id.sbQuality);
-        sbSize = (SeekBar) findViewById(R.id.sbSize);
-        tvQualityVal = (TextView) findViewById(R.id.tvQualityVal);
-        tvSizeVal = (TextView) findViewById(R.id.tvSizeVal);
+        spQuality = (Spinner) findViewById(R.id.spQuality);
+        spCover = (Spinner) findViewById(R.id.spCover);
+        spAudio = (Spinner) findViewById(R.id.spAudio);
+        btnPickAudio = (Button) findViewById(R.id.btnPickAudio);
+        tvAudioInfo = (TextView) findViewById(R.id.tvAudioInfo);
         spClip = (Spinner) findViewById(R.id.spClip);
         tvBrand = (TextView) findViewById(R.id.tvBrand);
         spFormat = (Spinner) findViewById(R.id.spFormat);        btnMinus1s = (Button) findViewById(R.id.btnMinus1s);
@@ -264,8 +282,9 @@ public class MainActivity extends Activity implements View.OnClickListener {
         });
 
         // 读取上次的设置
-        quality = clampInt(prefs.getInt("quality", 100), 60, 100);
-        sizeIndex = clampInt(prefs.getInt("size_index", 0), 0, COVER_SIZES.length - 1);
+        qualityMode = clampInt(prefs.getInt("quality_mode", 0), 0, QUALITY_LABELS.length - 1);
+        coverMode = clampInt(prefs.getInt("cover_mode", 0), 0, COVER_MODE_LABELS.length - 1);
+        audioMode = clampInt(prefs.getInt("audio_mode", 0), 0, AUDIO_LABELS.length - 1);
         clipMode = clampInt(prefs.getInt("clip_mode", 0), 0, CLIP_LABELS.length - 1);
         formatPick = clampInt(prefs.getInt("format_pick", 0), 0, FORMAT_PICKS.length - 1);
         formatMode = (formatPick <= 0) ? detectBrandFormat() : FORMAT_MODES[formatPick];
@@ -453,34 +472,50 @@ public class MainActivity extends Activity implements View.OnClickListener {
             }
         });
 
-        sbQuality.setMax(40);
-        sbQuality.setProgress(clampInt(quality - 60, 0, 40));
-        sbSize.setMax(COVER_SIZES.length - 1);
-        sbSize.setProgress(clampIndex(sizeIndex));
-        updateOptionLabels();
-
-        SeekBar.OnSeekBarChangeListener optionListener = new SeekBar.OnSeekBarChangeListener() {
+        spQuality.setAdapter(adapterOf(QUALITY_LABELS));
+        spQuality.setSelection(clampInt(qualityMode, 0, QUALITY_LABELS.length - 1));
+        spQuality.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                quality = 60 + sbQuality.getProgress();
-                sizeIndex = clampIndex(sbSize.getProgress());
-                updateOptionLabels();
-                if (fromUser) {
-                    saveSettings();
-                }
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
+            public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                qualityMode = clampInt(position, 0, QUALITY_LABELS.length - 1);
                 saveSettings();
             }
-        };
-        sbQuality.setOnSeekBarChangeListener(optionListener);
-        sbSize.setOnSeekBarChangeListener(optionListener);
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {
+            }
+        });
+
+        spCover.setAdapter(adapterOf(COVER_MODE_LABELS));
+        spCover.setSelection(clampInt(coverMode, 0, COVER_MODE_LABELS.length - 1));
+        spCover.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                coverMode = clampInt(position, 0, COVER_MODE_LABELS.length - 1);
+                saveSettings();
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {
+            }
+        });
+
+        spAudio.setAdapter(adapterOf(AUDIO_LABELS));
+        spAudio.setSelection(clampInt(audioMode, 0, AUDIO_LABELS.length - 1));
+        spAudio.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                audioMode = clampInt(position, 0, AUDIO_LABELS.length - 1);
+                saveSettings();
+                updateAudioUi();
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {
+            }
+        });
+        btnPickAudio.setOnClickListener(this);
+        updateAudioUi();
 
         List<String> picks = new ArrayList<String>();
         for (String s : FORMAT_PICKS) {
@@ -515,15 +550,45 @@ public class MainActivity extends Activity implements View.OnClickListener {
         updateBrandLabel();
     }
 
-    private void updateOptionLabels() {
-        tvQualityVal.setText(quality + " %");
-        tvSizeVal.setText(COVER_LABELS[clampIndex(sizeIndex)]);
+    private android.widget.ArrayAdapter<String> adapterOf(String[] items) {
+        List<String> list = new ArrayList<String>();
+        for (String s : items) {
+            list.add(s);
+        }
+        android.widget.ArrayAdapter<String> a = new android.widget.ArrayAdapter<String>(
+                this, android.R.layout.simple_spinner_item, list);
+        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        return a;
+    }
+
+    /** 自定义音频相关控件的显示状态 */
+    private void updateAudioUi() {
+        boolean custom = audioMode == 2;
+        btnPickAudio.setVisibility(custom ? View.VISIBLE : View.GONE);
+        tvAudioInfo.setVisibility(custom ? View.VISIBLE : View.GONE);
+        if (custom) {
+            if (audioUri == null) {
+                tvAudioInfo.setText("未选择音频文件，点右侧按钮上传");
+            } else {
+                tvAudioInfo.setText("已选：" + audioName + " · " + formatTime(audioStartMs)
+                        + " 起 " + formatTime(audioLenMs));
+            }
+        }
+        // 只有自定义封面时才允许「保持封面分辨率」
+        if (spCover != null) {
+            spCover.setEnabled(coverFromImage);
+            if (!coverFromImage && coverMode != 0) {
+                coverMode = 0;
+                spCover.setSelection(0);
+            }
+        }
     }
 
     private void saveSettings() {
         prefs.edit()
-                .putInt("quality", quality)
-                .putInt("size_index", sizeIndex)
+                .putInt("quality_mode", qualityMode)
+                .putInt("cover_mode", coverMode)
+                .putInt("audio_mode", audioMode)
                 .putInt("clip_mode", clipMode)
                 .putInt("format_mode", formatMode)
                 .apply();
@@ -615,7 +680,9 @@ public class MainActivity extends Activity implements View.OnClickListener {
     @Override
     public void onClick(View v) {
         int id = v.getId();
-        if (id == R.id.btnPickVideo) {
+        if (id == R.id.btnPickAudio) {
+            pickAudio();
+        } else if (id == R.id.btnPickVideo) {
             pickVideo();
         } else if (id == R.id.btnPickImage) {
             pickImage();
@@ -652,7 +719,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
         gallery.setType("video/*");
         gallery.addCategory(Intent.CATEGORY_OPENABLE);
         try {
-            startActivityForResult(Intent.createChooser(gallery, "选择视频"), REQ_VIDEO);
+            startActivityForResult(gallery, REQ_VIDEO);
             return;
         } catch (Throwable ignored) {
         }
@@ -682,7 +749,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
         gallery.setType("image/*");
         gallery.addCategory(Intent.CATEGORY_OPENABLE);
         try {
-            startActivityForResult(Intent.createChooser(gallery, "选择封面图"), REQ_IMAGE);
+            startActivityForResult(gallery, REQ_IMAGE);
             return;
         } catch (Throwable ignored) {
         }
@@ -726,6 +793,8 @@ public class MainActivity extends Activity implements View.OnClickListener {
             onImagePicked(uri);
         } else if (requestCode == REQ_PICK_LIVE) {
             openSplit(uri);
+        } else if (requestCode == REQ_AUDIO) {
+            onAudioPicked(uri);
         }
     }
 
@@ -750,11 +819,53 @@ public class MainActivity extends Activity implements View.OnClickListener {
 
     // ------------------------------------------------------------ 视频 / 封面
 
+    /** 打开视频；若 Uri 打不开（权限/特殊 provider），复制到缓存后重试 */
+    private FrameSource openSourceWithFallback(Uri uri, String name) throws java.io.IOException {
+        try {
+            FrameSource fs = new FrameSource(uri);
+            fs.displayName = name;
+            fs.open(this);
+            return fs;
+        } catch (java.io.IOException first) {
+            File cache = copyUriToCache(uri);
+            FrameSource fs = new FrameSource(Uri.fromFile(cache));
+            fs.displayName = name;
+            fs.open(this);
+            return fs;
+        }
+    }
+
+    private File copyUriToCache(Uri uri) throws java.io.IOException {
+        java.io.InputStream in = null;
+        java.io.OutputStream out = null;
+        try {
+            in = getContentResolver().openInputStream(uri);
+            if (in == null) {
+                throw new java.io.IOException("无法读取该视频");
+            }
+            File f = new File(getCacheDir(), "src_" + System.currentTimeMillis() + ".mp4");
+            out = new java.io.FileOutputStream(f);
+            byte[] buf = new byte[256 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
+            return f;
+        } finally {
+            try { if (out != null) out.close(); } catch (Throwable ignored) { }
+            try { if (in != null) in.close(); } catch (Throwable ignored) { }
+        }
+    }
+
     private void onVideoPicked(final Uri uri) {
         if (busy) {
-            toast("正在处理，请稍候");
+            // 忙的时候先记下来，空闲后自动接着加载，避免"选了没反应"
+            pendingVideoUri = uri;
+            toast("正在处理，稍后自动载入");
             return;
         }
+        pendingVideoUri = null;
         final String name = queryDisplayName(uri);
         setBusy(true);
         postStatus("正在读取视频信息…");
@@ -763,10 +874,8 @@ public class MainActivity extends Activity implements View.OnClickListener {
             public void run() {
                 FrameSource fs = null;
                 try {
-                    fs = new FrameSource(uri);
-                    fs.displayName = name;
                     long t0 = System.currentTimeMillis();
-                    fs.open(MainActivity.this);
+                    fs = openSourceWithFallback(uri, name);
                     long t1 = System.currentTimeMillis();
                     final FrameSource opened = fs;
                     android.util.Log.i("LPS", "open=" + (t1 - t0) + "ms "
@@ -803,6 +912,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
                                 tvPreviewHint.setText("该视频首帧无法解码");
                             }
                             postStatus("已载入 " + opened.codecLabel() + "，正在生成缩略图…");
+                            updateAudioUi();
                             setBusy(false);
                         }
                     });
@@ -921,6 +1031,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
                             coverOriginal = null;
                             coverBmp = bmp;
                             coverFromImage = true;
+                updateAudioUi();
                             manualRotation = 0;
                             cropOverlay.setBitmapSize(bmp.getWidth(), bmp.getHeight());
                             showPreviewCopy(bmp);
@@ -1222,8 +1333,8 @@ public class MainActivity extends Activity implements View.OnClickListener {
         if (i < 0) {
             return 0;
         }
-        if (i >= COVER_SIZES.length) {
-            return COVER_SIZES.length - 1;
+        if (i >= COVER_MODE_LABELS.length) {
+            return COVER_MODE_LABELS.length - 1;
         }
         return i;
     }
@@ -1314,10 +1425,10 @@ public class MainActivity extends Activity implements View.OnClickListener {
             coverUs = (off >= 0 && off < totalUs) ? off : 0L;
         }
         final long seekUs = coverLocked ? coverTimeUs : currentTimeUs();
-        final int maxSide = COVER_SIZES[clampIndex(sizeIndex)] == 0
-                ? Math.max(1080, Math.min(COVER_MAX, Math.max(fs.width, fs.height)))
-                : COVER_SIZES[clampIndex(sizeIndex)];
-        final int q = clampInt(quality, 60, 100);
+        final boolean keepCoverSize = coverFromImage && coverMode == 1;
+        final int maxSide = keepCoverSize ? 0
+                : Math.max(1080, Math.min(COVER_MAX, Math.max(fs.width, fs.height)));
+        final int q = qualityMode == 1 ? 82 : 96;
         final int chosenFormat = formatMode;
         final boolean coverIsImage = coverFromImage;
         final int rotate = manualRotation;
@@ -1361,9 +1472,30 @@ public class MainActivity extends Activity implements View.OnClickListener {
                     File transcoded = null;
                     final String sourceAudioInfo = probeAudioOfUri(vUri);
                     try {
+                        long srcBitrate = fs.bitrate > 0 ? fs.bitrate : 0L;
+                        long targetBitrate = qualityMode == 1
+                                ? (srcBitrate > 0 ? Math.max(2_000_000L, srcBitrate / 2) : 0L)
+                                : srcBitrate;
+                        int audioPlan = audioMode;
+                        File customAudioFile = null;
+                        if (audioPlan == 2) {
+                            if (audioUri == null) {
+                                audioPlan = 0;
+                            } else {
+                                try {
+                                    customAudioFile = AudioEncoder.encodeToAac(MainActivity.this, audioUri,
+                                            audioStartMs * 1000L, audioLenMs * 1000L, getCacheDir());
+                                } catch (Throwable ae) {
+                                    customAudioFile = null;
+                                    audioPlan = 1;
+                                    postStatus("自定义音频准备失败，已改为静音：" + ae.getMessage());
+                                }
+                            }
+                        }
                         transcoded = VideoTranscoder.transcode(MainActivity.this, vUri,
                                 trimStartUs, trimLenMs > 0 ? totalUs : -1L,
-                                fs.rotationDegrees(), getCacheDir());
+                                fs.rotationDegrees(), targetBitrate, audioPlan, customAudioFile,
+                                getCacheDir());
                         payloadNote = "视频：H.264 转码（" + probeAudioOfFile(transcoded)
                                 + "，源：" + sourceAudioInfo + "）";
                     } catch (Throwable te) {
@@ -1602,8 +1734,10 @@ public class MainActivity extends Activity implements View.OnClickListener {
         btnCrop.setEnabled(!b);
         btnCropReset.setEnabled(!b);
         btnPreview.setEnabled(!b);
-        sbQuality.setEnabled(!b);
-        sbSize.setEnabled(!b);
+        spQuality.setEnabled(!b);
+        spCover.setEnabled(!b && coverFromImage);
+        spAudio.setEnabled(!b);
+        btnPickAudio.setEnabled(!b);
         spClip.setEnabled(!b);
         btnMinus1s.setEnabled(!b);
         btnMinusFrame.setEnabled(!b);
@@ -1612,6 +1746,16 @@ public class MainActivity extends Activity implements View.OnClickListener {
         timeline.setEnabled(!b);
         if (!b) {
             pbProgress.setVisibility(View.GONE);
+            if (pendingVideoUri != null && source == null) {
+                final Uri u = pendingVideoUri;
+                pendingVideoUri = null;
+                ui.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        onVideoPicked(u);
+                    }
+                }, 200);
+            }
         }
     }
 
@@ -1822,7 +1966,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
         intent.setType("image/*");
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         try {
-            startActivityForResult(Intent.createChooser(intent, "选择实况照片"), REQ_PICK_LIVE);
+            startActivityForResult(intent, REQ_PICK_LIVE);
         } catch (Throwable t) {
             toast("打开相册失败：" + t.getMessage());
         }
@@ -1836,6 +1980,146 @@ public class MainActivity extends Activity implements View.OnClickListener {
         } catch (Throwable t) {
             toast("打开拆解页失败：" + t.getMessage());
         }
+    }
+
+    // ------------------------------------------------------------ 自定义音频
+
+    private void pickAudio() {
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.setType("audio/*");
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            startActivityForResult(intent, REQ_AUDIO);
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_PICK,
+                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI), REQ_AUDIO);
+        } catch (Throwable t) {
+            toast("没有找到可用的音频选择器");
+        }
+    }
+
+    private void onAudioPicked(final Uri uri) {
+        toast("正在读取音频…");
+        worker.execute(new Runnable() {
+            @Override
+            public void run() {
+                String name = queryDisplayName(uri);
+                long dur = 0L;
+                android.media.MediaExtractor ex = null;
+                android.os.ParcelFileDescriptor pfd = null;
+                try {
+                    pfd = getContentResolver().openFileDescriptor(uri, "r");
+                    if (pfd != null) {
+                        ex = new android.media.MediaExtractor();
+                        ex.setDataSource(pfd.getFileDescriptor());
+                        for (int i = 0; i < ex.getTrackCount(); i++) {
+                            android.media.MediaFormat f = ex.getTrackFormat(i);
+                            String m = f.containsKey(android.media.MediaFormat.KEY_MIME)
+                                    ? f.getString(android.media.MediaFormat.KEY_MIME) : null;
+                            if (m != null && m.startsWith("audio/")) {
+                                if (f.containsKey(android.media.MediaFormat.KEY_DURATION)) {
+                                    dur = f.getLong(android.media.MediaFormat.KEY_DURATION) / 1000L;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (ex != null) {
+                        try { ex.release(); } catch (Throwable ignored) { }
+                    }
+                    if (pfd != null) {
+                        try { pfd.close(); } catch (Throwable ignored) { }
+                    }
+                }
+                final String fname = name;
+                final long total = dur;
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        audioUri = uri;
+                        audioName = fname;
+                        audioDurationMs = total > 0 ? total : 60000L;
+                        long videoLen = timeline == null ? 0L
+                                : Math.max(500L, timeline.getTrimEnd() - timeline.getTrimStart());
+                        audioLenMs = Math.min(audioDurationMs,
+                                videoLen > 0 ? videoLen : Math.min(audioDurationMs, 10000L));
+                        audioStartMs = 0L;
+                        updateAudioUi();
+                        showAudioTrimDialog();
+                    }
+                });
+            }
+        });
+    }
+
+    /** 自定义音频的起止裁剪对话框 */
+    private void showAudioTrimDialog() {
+        if (audioUri == null) {
+            return;
+        }
+        final long total = Math.max(1000L, audioDurationMs);
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad, pad, pad);
+
+        final TextView startLabel = new TextView(this);
+        final TextView lenLabel = new TextView(this);
+        final SeekBar startBar = new SeekBar(this);
+        final SeekBar lenBar = new SeekBar(this);
+        startBar.setMax((int) (total / 100L));
+        lenBar.setMax((int) (total / 100L));
+        startBar.setProgress((int) Math.min(startBar.getMax(), audioStartMs / 100L));
+        lenBar.setProgress((int) Math.min(lenBar.getMax(), audioLenMs / 100L));
+
+        startLabel.setText("起始：" + formatTime(audioStartMs));
+        lenLabel.setText("使用长度：" + formatTime(audioLenMs));
+        box.addView(startLabel);
+        box.addView(startBar);
+        box.addView(lenLabel);
+        box.addView(lenBar);
+
+        SeekBar.OnSeekBarChangeListener l = new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                long s = startBar.getProgress() * 100L;
+                long len = Math.max(500L, lenBar.getProgress() * 100L);
+                if (s + len > total) {
+                    len = Math.max(500L, total - s);
+                }
+                audioStartMs = s;
+                audioLenMs = len;
+                startLabel.setText("起始：" + formatTime(s));
+                lenLabel.setText("使用长度：" + formatTime(len));
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        };
+        startBar.setOnSeekBarChangeListener(l);
+        lenBar.setOnSeekBarChangeListener(l);
+
+        new AlertDialog.Builder(this)
+                .setTitle("裁剪自定义音频")
+                .setView(box)
+                .setPositiveButton("确定", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        updateAudioUi();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void playPreview() {
@@ -1857,8 +2141,28 @@ public class MainActivity extends Activity implements View.OnClickListener {
             public void run() {
                 File tmpOut = null;
                 try {
-                    tmpOut = MotionPhotoWriter.remuxToMp4(MainActivity.this, videoUri,
-                            startMs * 1000L, lenMs * 1000L, fs.rotationDegrees(), getCacheDir());
+                    long srcBitrate = fs.bitrate > 0 ? fs.bitrate : 0L;
+                    long targetBitrate = qualityMode == 1
+                            ? (srcBitrate > 0 ? Math.max(2_000_000L, srcBitrate / 2) : 0L)
+                            : srcBitrate;
+                    int audioPlan = audioMode;
+                    File customAudio = null;
+                    if (audioPlan == 2) {
+                        if (audioUri == null) {
+                            audioPlan = 0;
+                        } else {
+                            try {
+                                customAudio = AudioEncoder.encodeToAac(MainActivity.this, audioUri,
+                                        audioStartMs * 1000L, audioLenMs * 1000L, getCacheDir());
+                            } catch (Throwable ae) {
+                                audioPlan = 1;
+                            }
+                        }
+                    }
+                    // 预览走与导出完全相同的转码参数，保证"所见即所得"
+                    tmpOut = VideoTranscoder.transcode(MainActivity.this, videoUri,
+                            startMs * 1000L, lenMs * 1000L, fs.rotationDegrees(),
+                            targetBitrate, audioPlan, customAudio, getCacheDir());
                     final File f = tmpOut;
                     ui.post(new Runnable() {
                         @Override
