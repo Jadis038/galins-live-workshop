@@ -1,8 +1,8 @@
 {
-  "versionCode": 25,
-  "versionName": "3.4",
-  "apkUrl": "https://github.com/Jadis038/galins-live-workshop/releases/download/v3.4/GalinaLiveWorkshop-v3.4.apk",
-  "apkMirror": "https://gh-proxy.com/https://github.com/Jadis038/galins-live-workshop/releases/download/v3.4/GalinaLiveWorkshop-v3.4.apk",
-  "size": "726 KB",
-  "changelog": "v3.4：修复部分视频导出后无声（音轨时间刻度解析错误）；修复预览播不出来；抽帧改为按目标尺寸解码，导入与拖动大幅提速；时长预设 3/5/10 秒实际取 2.9/4.9/9.9 秒。"
+  "versionCode": 26,
+  "versionName": "3.5",
+  "apkUrl": "https://github.com/Jadis038/galins-live-workshop/releases/download/v3.5/GalinaLiveWorkshop-v3.5.apk",
+  "apkMirror": "https://gh-proxy.com/https://github.com/Jadis038/galins-live-workshop/releases/download/v3.5/GalinaLiveWorkshop-v3.5.apk",
+  "size": "738 KB",
+  "changelog": "v3.5：新增音频三态（原声/静音/自定义音频，自定义音频可裁剪）；画质改为原画质/低画质（按目标码率导出）；封面可选保持原分辨率（仅自定义封面）；选视频直接从相册打开；修复选完视频需重选、预览要点两次、预览与导出不一致。"
 }
