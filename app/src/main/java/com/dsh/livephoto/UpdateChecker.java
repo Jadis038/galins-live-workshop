@@ -276,8 +276,8 @@ final class UpdateChecker {
         try {
             URL url = new URL(urlString);
             conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(8000);
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
             conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("User-Agent", "GalinaLiveWorkshop");
             conn.setRequestProperty("Accept", "application/json");
