@@ -58,4 +58,6 @@
     <string name="split_back">‹ 返回</string>
     <string name="split_loading">正在读取实况照片…</string>
     <string name="split_save">拆解并保存到相册</string>
+    <string name="audio">音频</string>
+    <string name="pick_audio">上传音频</string>
 </resources>
