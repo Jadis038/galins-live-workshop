@@ -39,7 +39,8 @@ final class FrameSource implements Closeable {
         ParcelFileDescriptor pfd = null;
         MediaExtractor extractor = null;
         try {
-            pfd = ctx.getContentResolver().openFileDescriptor(uri, "r");
+            pfd = IoUtil.openReadFd(ctx, uri);
+            android.util.Log.i("LPS", "fs.open: fd ok");
             if (pfd == null) {
                 throw new IOException("无法打开视频文件（Uri 无效）");
             }
@@ -50,6 +51,7 @@ final class FrameSource implements Closeable {
             }
             extractor = new MediaExtractor();
             extractor.setDataSource(pfd.getFileDescriptor());
+            android.util.Log.i("LPS", "fs.open: extractor ok");
             int count = extractor.getTrackCount();
             for (int i = 0; i < count; i++) {
                 MediaFormat f = extractor.getTrackFormat(i);
@@ -109,8 +111,13 @@ final class FrameSource implements Closeable {
         }
 
         retriever = new MediaMetadataRetriever();
+        android.util.Log.i("LPS", "fs.open: creating retriever");
         try {
-            retriever.setDataSource(ctx, uri);
+            if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+                retriever.setDataSource(uri.getPath());
+            } else {
+                retriever.setDataSource(ctx, uri);
+            }
         } catch (Throwable t) {
             throw new IOException("系统解码器无法打开该视频：" + t);
         }
