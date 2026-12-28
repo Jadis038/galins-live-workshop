@@ -158,7 +158,7 @@ final class MotionPhotoWriter {
     static boolean isPlainMp4(Context ctx, Uri uri) {
         InputStream in = null;
         try {
-            in = ctx.getContentResolver().openInputStream(uri);
+            in = IoUtil.openRead(ctx, uri);
             if (in == null) {
                 return false;
             }
@@ -190,7 +190,7 @@ final class MotionPhotoWriter {
     static long lengthOf(Context ctx, Uri uri) {
         ParcelFileDescriptor pfd = null;
         try {
-            pfd = ctx.getContentResolver().openFileDescriptor(uri, "r");
+            pfd = IoUtil.openReadFd(ctx, uri);
             if (pfd != null) {
                 long s = pfd.getStatSize();
                 if (s > 0) {
@@ -208,7 +208,7 @@ final class MotionPhotoWriter {
         }
         InputStream in = null;
         try {
-            in = ctx.getContentResolver().openInputStream(uri);
+            in = IoUtil.openRead(ctx, uri);
             if (in == null) {
                 return -1;
             }
@@ -239,7 +239,7 @@ final class MotionPhotoWriter {
         File outFile = new File(cacheDir, "remux_" + System.currentTimeMillis() + ".mp4");
         boolean success = false;
         try {
-            pfd = ctx.getContentResolver().openFileDescriptor(uri, "r");
+            pfd = IoUtil.openReadFd(ctx, uri);
             if (pfd == null) {
                 throw new IOException("无法打开视频文件");
             }
@@ -875,7 +875,7 @@ final class MotionPhotoWriter {
     }
 
     static InputStream openVideoStream(Context ctx, Uri uri) throws IOException {
-        InputStream in = ctx.getContentResolver().openInputStream(uri);
+        InputStream in = IoUtil.openRead(ctx, uri);
         if (in == null) {
             throw new IOException("无法读取视频");
         }

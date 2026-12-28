@@ -5,13 +5,14 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * 覆盖在预览图上的裁切选择框：拖动框选要保留的区域，松手回调。
- * 只在“框选裁切”模式下拦截触摸。
+ * Interactive crop overlay with rule-of-thirds grid, rounded L-brackets,
+ * and live dark-glass pixel dimension badge while dragging.
  */
 public class CropOverlayView extends View {
 
@@ -22,10 +23,15 @@ public class CropOverlayView extends View {
     private final Paint dimPaint = new Paint();
     private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint guidePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint badgeBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint badgeRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint badgeTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final RectF imageRect = new RectF();
     private final RectF selection = new RectF();
+    private final RectF badgeRect = new RectF();
 
     private int bitmapWidth = 0;
     private int bitmapHeight = 0;
@@ -51,20 +57,44 @@ public class CropOverlayView extends View {
     }
 
     private void init() {
-        dimPaint.setColor(0xAA000000);
-        borderPaint.setColor(Color.WHITE);
+        dimPaint.setColor(0xA80A0E17);
+        borderPaint.setColor(0xE8FFFFFF);
         borderPaint.setStyle(Paint.Style.STROKE);
-        borderPaint.setStrokeWidth(dp(1.5f));
+        borderPaint.setStrokeWidth(dp(1.3f));
+
         handlePaint.setColor(Color.WHITE);
-        handlePaint.setStyle(Paint.Style.FILL);
-        guidePaint.setColor(0x66FFFFFF);
+        handlePaint.setStyle(Paint.Style.STROKE);
+        handlePaint.setStrokeWidth(dp(3.2f));
+        handlePaint.setStrokeCap(Paint.Cap.ROUND);
+        handlePaint.setStrokeJoin(Paint.Join.ROUND);
+
+        gridPaint.setColor(0x55FFFFFF);
+        gridPaint.setStyle(Paint.Style.STROKE);
+        gridPaint.setStrokeWidth(dp(0.8f));
+
+        guidePaint.setColor(0x70FFFFFF);
         guidePaint.setStyle(Paint.Style.STROKE);
-        guidePaint.setStrokeWidth(dp(1f));
+        guidePaint.setStrokeWidth(dp(1.2f));
+
+        badgeBgPaint.setColor(0xD6121720);
+        badgeRimPaint.setColor(0x55FFFFFF);
+        badgeRimPaint.setStyle(Paint.Style.STROKE);
+        badgeRimPaint.setStrokeWidth(dp(0.8f));
+
+        badgeTextPaint.setColor(Color.WHITE);
+        badgeTextPaint.setTextSize(sp(11f));
+        badgeTextPaint.setTextAlign(Paint.Align.CENTER);
+        badgeTextPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+
         setWillNotDraw(false);
     }
 
     private float dp(float v) {
         return v * getResources().getDisplayMetrics().density;
+    }
+
+    private float sp(float v) {
+        return v * getResources().getDisplayMetrics().scaledDensity;
     }
 
     public void setListener(OnCropListener l) {
@@ -127,24 +157,62 @@ public class CropOverlayView extends View {
             }
             return;
         }
-        // 四周压暗
+        // Darkened outer mask
         canvas.drawRect(0, 0, getWidth(), selection.top, dimPaint);
         canvas.drawRect(0, selection.bottom, getWidth(), getHeight(), dimPaint);
         canvas.drawRect(0, selection.top, selection.left, selection.bottom, dimPaint);
         canvas.drawRect(selection.right, selection.top, getWidth(), selection.bottom, dimPaint);
-        // 边框
+
+        // Rule-of-thirds guides
+        float thirdW = selection.width() / 3f;
+        float thirdH = selection.height() / 3f;
+        canvas.drawLine(selection.left + thirdW, selection.top, selection.left + thirdW, selection.bottom, gridPaint);
+        canvas.drawLine(selection.left + thirdW * 2f, selection.top, selection.left + thirdW * 2f, selection.bottom, gridPaint);
+        canvas.drawLine(selection.left, selection.top + thirdH, selection.right, selection.top + thirdH, gridPaint);
+        canvas.drawLine(selection.left, selection.top + thirdH * 2f, selection.right, selection.top + thirdH * 2f, gridPaint);
+
+        // Selection border
         canvas.drawRect(selection, borderPaint);
-        // 四角把手
-        float h = dp(14f);
-        float t = dp(3f);
-        canvas.drawRect(selection.left - t / 2, selection.top - t / 2, selection.left + h, selection.top + t / 2, handlePaint);
-        canvas.drawRect(selection.left - t / 2, selection.top - t / 2, selection.left + t / 2, selection.top + h, handlePaint);
-        canvas.drawRect(selection.right - h, selection.top - t / 2, selection.right + t / 2, selection.top + t / 2, handlePaint);
-        canvas.drawRect(selection.right - t / 2, selection.top - t / 2, selection.right + t / 2, selection.top + h, handlePaint);
-        canvas.drawRect(selection.left - t / 2, selection.bottom - t / 2, selection.left + h, selection.bottom + t / 2, handlePaint);
-        canvas.drawRect(selection.left - t / 2, selection.bottom - h, selection.left + t / 2, selection.bottom + t / 2, handlePaint);
-        canvas.drawRect(selection.right - h, selection.bottom - t / 2, selection.right + t / 2, selection.bottom + t / 2, handlePaint);
-        canvas.drawRect(selection.right - t / 2, selection.bottom - h, selection.right + t / 2, selection.bottom + t / 2, handlePaint);
+
+        // Rounded L-shaped corner brackets
+        float arm = Math.min(dp(18f), Math.min(selection.width(), selection.height()) * 0.42f);
+        float l = selection.left;
+        float t = selection.top;
+        float r = selection.right;
+        float b = selection.bottom;
+        canvas.drawLine(l, t + arm, l, t, handlePaint);
+        canvas.drawLine(l, t, l + arm, t, handlePaint);
+        canvas.drawLine(r - arm, t, r, t, handlePaint);
+        canvas.drawLine(r, t, r, t + arm, handlePaint);
+        canvas.drawLine(l, b - arm, l, b, handlePaint);
+        canvas.drawLine(l, b, l + arm, b, handlePaint);
+        canvas.drawLine(r - arm, b, r, b, handlePaint);
+        canvas.drawLine(r, b, r, b - arm, handlePaint);
+
+        // Live dark-glass pixel dimension badge
+        float scale = imageRect.width() / (float) bitmapWidth;
+        if (scale > 0f) {
+            int cw = Math.max(1, Math.round(selection.width() / scale));
+            int ch = Math.max(1, Math.round(selection.height() / scale));
+            String text = cw + " × " + ch;
+            float tw = badgeTextPaint.measureText(text);
+            float padX = dp(9f);
+            float bh = dp(22f);
+            float bw = tw + padX * 2f;
+            float cx = selection.centerX();
+            float top = selection.top - bh - dp(8f);
+            if (top < dp(8f)) {
+                top = selection.top + dp(8f);
+            }
+            float left = Math.max(dp(8f), Math.min(getWidth() - bw - dp(8f), cx - bw * 0.5f));
+            badgeRect.set(left, top, left + bw, top + bh);
+            float br = bh * 0.5f;
+            canvas.drawRoundRect(badgeRect, br, br, badgeBgPaint);
+            canvas.drawRoundRect(badgeRect, br, br, badgeRimPaint);
+            Paint.FontMetrics fm = badgeTextPaint.getFontMetrics();
+            float ty = badgeRect.centerY() - (fm.ascent + fm.descent) * 0.5f;
+            canvas.drawText(text, badgeRect.centerX(), ty, badgeTextPaint);
+        }
     }
 
     @Override

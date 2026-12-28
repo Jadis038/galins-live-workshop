@@ -2,22 +2,38 @@
 # 纯命令行：aapt2 + javac + d8 + zipalign + apksigner（不依赖 Gradle）
 $ErrorActionPreference = 'Stop'
 
-$SDK      = "D:\DSH工作区\_build\sdk"
-$JDK      = "D:\DSH工作区\_build\tools\jdk\jdk-17.0.21+9"
+$SDK      = if ($env:ANDROID_HOME -and (Test-Path $env:ANDROID_HOME)) { $env:ANDROID_HOME } else { "C:\dev\android-sdk" }
+$JDK      = if ($env:JAVA_HOME -and (Test-Path $env:JAVA_HOME)) { $env:JAVA_HOME } else { "C:\dev\jdk21\jdk-21.0.2" }
 $BT       = Join-Path $SDK "build-tools\36.0.0"
 $PLATFORM = Join-Path $SDK "platforms\android-36\android.jar"
-$PROJ     = "D:\DSH工作区\LivePhotoStudio"
-$MAIN     = Join-Path $PROJ "app\src\main"
-$OUT      = Join-Path $PROJ "build"
-$KEYSTORE = Join-Path $PROJ "keystore\livephoto.jks"
+$PROJ     = $PSScriptRoot
+$FINAL_OUT = Join-Path $PROJ "build"
+$KEYSTORE_SRC = Join-Path $PROJ "keystore\livephoto.jks"
 
 $env:JAVA_HOME = $JDK
 $env:PATH = "$JDK\bin;$BT;$env:PATH"
 
 $MIN_SDK = 21
 $TARGET_SDK = 36
-$VER_CODE = 28
-$VER_NAME = "3.7"
+$VER_CODE = 29
+$VER_NAME = "3.8"
+
+# 若项目路径含非 ASCII 字符（西里尔/中文），在纯 ASCII 临时目录构建以避开 aapt2/javac 路径兼容性问题
+$hasNonAscii = $PROJ -match '[^\x00-\x7F]'
+if ($hasNonAscii) {
+    $WORK = Join-Path ([System.IO.Path]::GetTempPath()) "lp_build_stage"
+    if (Test-Path $WORK) { Remove-Item -Recurse -Force $WORK }
+    New-Item -ItemType Directory -Force -Path "$WORK\app\src\main","$WORK\keystore","$WORK\build" | Out-Null
+    Copy-Item -Path "$PROJ\app\src\main\*" -Destination "$WORK\app\src\main" -Recurse -Force
+    Copy-Item -Path $KEYSTORE_SRC -Destination "$WORK\keystore\livephoto.jks" -Force
+    $MAIN = "$WORK\app\src\main"
+    $OUT  = "$WORK\build"
+    $KEYSTORE = "$WORK\keystore\livephoto.jks"
+} else {
+    $MAIN = Join-Path $PROJ "app\src\main"
+    $OUT  = $FINAL_OUT
+    $KEYSTORE = $KEYSTORE_SRC
+}
 
 Write-Host "== 0. 清理 ==" -ForegroundColor Cyan
 if (Test-Path $OUT) { Remove-Item -Recurse -Force $OUT }
@@ -82,17 +98,7 @@ if ($LASTEXITCODE -ne 0) { throw "zipalign 失败" }
 
 Write-Host "== 7. 签名 ==" -ForegroundColor Cyan
 if (-not (Test-Path $KEYSTORE)) {
-    New-Item -ItemType Directory -Force -Path (Split-Path $KEYSTORE) | Out-Null
-    $prevEap = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    & "$JDK\bin\keytool.exe" -genkeypair `
-        -keystore $KEYSTORE -alias livephoto `
-        -keyalg RSA -keysize 2048 -validity 10000 `
-        -storepass livephoto123 -keypass livephoto123 `
-        -dname "CN=LivePhoto Studio, OU=DSH, O=DSH, L=Shanghai, ST=Shanghai, C=CN" 2>$null | Out-Null
-    $keytoolExit = $LASTEXITCODE
-    $ErrorActionPreference = $prevEap
-    if ($keytoolExit -ne 0) { throw "生成签名证书失败" }
+    throw "未找到签名密钥: $KEYSTORE"
 }
 $APK = "$OUT\LivePhotoStudio-$VER_NAME.apk"
 & "$BT\apksigner.bat" sign `
@@ -102,10 +108,17 @@ $APK = "$OUT\LivePhotoStudio-$VER_NAME.apk"
     --out $APK "$OUT\app-aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "签名失败" }
 
+if ($hasNonAscii) {
+    if (-not (Test-Path $FINAL_OUT)) { New-Item -ItemType Directory -Force -Path $FINAL_OUT | Out-Null }
+    $FINAL_APK = Join-Path $FINAL_OUT "LivePhotoStudio-$VER_NAME.apk"
+    Copy-Item -LiteralPath $APK -Destination $FINAL_APK -Force
+    $APK = $FINAL_APK
+}
+
 Write-Host "== 8. 校验 ==" -ForegroundColor Cyan
-& "$BT\apksigner.bat" verify --verbose --print-certs $APK 2>&1 | Select-Object -First 10
+& "$BT\apksigner.bat" verify --verbose --print-certs $APK 2>&1 | Select-Object -First 12
 Write-Host ""
 & "$BT\aapt2.exe" dump badging $APK 2>&1 | Select-Object -First 8
 Write-Host ""
 Write-Host "APK: $APK" -ForegroundColor Green
-Write-Host ("大小: {0:N2} MB" -f ((Get-Item $APK).Length / 1MB)) -ForegroundColor Green
+Write-Host ("大小: {0:N2} MB ({1} bytes)" -f ((Get-Item $APK).Length / 1MB), (Get-Item $APK).Length) -ForegroundColor Green

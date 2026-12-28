@@ -3,16 +3,19 @@ package com.dsh.livephoto;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ContentResolver;
-import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.view.View;
-import android.widget.Button;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -34,14 +37,25 @@ public class SplitActivity extends Activity implements View.OnClickListener {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
+    private LiquidBackdropView splitBackdrop;
+    private View splitTopBar;
+    private View splitBottomDock;
+    private LiquidGlassFrame splitPreviewStage;
+    private LiquidGlassLayout splitMetaCard;
+
     private ImageView ivCover;
     private TextView tvHint;
-    private TextView tvBrand;
-    private TextView tvInfo;
+    private LiquidGlassButton tvBrand;
+    private TextView tvMetaRes;
+    private TextView tvMetaImgSize;
+    private TextView tvMetaVidSize;
+    private TextView tvMetaOffset;
+    private View rowMetaOffset;
+    private View divMetaOffset;
     private TextView tvStatus;
     private ProgressBar progress;
-    private Button btnSave;
-    private Button btnBack;
+    private LiquidGlassButton btnSave;
+    private LiquidGlassButton btnBack;
 
     private Uri sourceUri;
     private File cacheFile;
@@ -52,16 +66,38 @@ public class SplitActivity extends Activity implements View.OnClickListener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setupEdgeToEdge();
         setContentView(R.layout.activity_split);
+
+        splitBackdrop = (LiquidBackdropView) findViewById(R.id.splitBackdrop);
+        splitTopBar = findViewById(R.id.splitTopBar);
+        splitBottomDock = findViewById(R.id.splitBottomDock);
+        splitPreviewStage = (LiquidGlassFrame) findViewById(R.id.splitPreviewStage);
+        splitMetaCard = (LiquidGlassLayout) findViewById(R.id.splitMetaCard);
 
         ivCover = (ImageView) findViewById(R.id.ivSplitCover);
         tvHint = (TextView) findViewById(R.id.tvSplitHint);
-        tvBrand = (TextView) findViewById(R.id.tvSplitBrand);
-        tvInfo = (TextView) findViewById(R.id.tvSplitInfo);
+        tvBrand = (LiquidGlassButton) findViewById(R.id.tvSplitBrand);
+        tvMetaRes = (TextView) findViewById(R.id.tvMetaRes);
+        tvMetaImgSize = (TextView) findViewById(R.id.tvMetaImgSize);
+        tvMetaVidSize = (TextView) findViewById(R.id.tvMetaVidSize);
+        tvMetaOffset = (TextView) findViewById(R.id.tvMetaOffset);
+        rowMetaOffset = findViewById(R.id.rowMetaOffset);
+        divMetaOffset = findViewById(R.id.divMetaOffset);
         tvStatus = (TextView) findViewById(R.id.tvSplitStatus);
         progress = (ProgressBar) findViewById(R.id.pbSplit);
-        btnSave = (Button) findViewById(R.id.btnSaveSplit);
-        btnBack = (Button) findViewById(R.id.btnSplitBack);
+        btnSave = (LiquidGlassButton) findViewById(R.id.btnSaveSplit);
+        btnBack = (LiquidGlassButton) findViewById(R.id.btnSplitBack);
+
+        splitPreviewStage.setLiquidStyle(LiquidGlassHelper.Style.PREVIEW_FRAME, 24f);
+        splitMetaCard.setLiquidStyle(LiquidGlassHelper.Style.CARD, 24f);
+        tvBrand.setLiquidStyle(LiquidGlassHelper.Style.PILL_DARK);
+        btnBack.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+        btnBack.setIcon(R.drawable.ic_back, 15, 0xFF0E1525);
+        btnSave.setLiquidStyle(LiquidGlassHelper.Style.PILL_PRIMARY);
+        btnSave.setIcon(R.drawable.ic_export_split, 18, 0xFFFFFFFF);
+
+        applyWindowInsets();
 
         btnSave.setOnClickListener(this);
         btnBack.setOnClickListener(this);
@@ -74,6 +110,53 @@ public class SplitActivity extends Activity implements View.OnClickListener {
         sourceUri = Uri.parse(uriString);
         btnSave.setEnabled(false);
         load();
+    }
+
+    private void setupEdgeToEdge() {
+        if (Build.VERSION.SDK_INT >= 21) {
+            Window w = getWindow();
+            w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+                    | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            w.setStatusBarColor(Color.TRANSPARENT);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+            int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+            if (Build.VERSION.SDK_INT >= 23) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            }
+            if (Build.VERSION.SDK_INT >= 26) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            w.getDecorView().setSystemUiVisibility(flags);
+        }
+    }
+
+    private void applyWindowInsets() {
+        final View root = findViewById(R.id.rootSplit);
+        final float d = getResources().getDisplayMetrics().density;
+        final int baseTop = Math.round(8 * d);
+        final int baseBot = Math.round(14 * d);
+        if (Build.VERSION.SDK_INT >= 20 && root != null) {
+            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    int st = insets.getSystemWindowInsetTop();
+                    int sb = insets.getSystemWindowInsetBottom();
+                    if (splitTopBar != null) {
+                        splitTopBar.setPadding(splitTopBar.getPaddingLeft(), st + baseTop,
+                                splitTopBar.getPaddingRight(), splitTopBar.getPaddingBottom());
+                    }
+                    if (splitBottomDock != null) {
+                        splitBottomDock.setPadding(splitBottomDock.getPaddingLeft(),
+                                splitBottomDock.getPaddingTop(),
+                                splitBottomDock.getPaddingRight(), sb + baseBot);
+                    }
+                    return insets;
+                }
+            });
+        }
     }
 
     @Override
@@ -125,34 +208,46 @@ public class SplitActivity extends Activity implements View.OnClickListener {
         if (preview != null) {
             ivCover.setImageBitmap(preview);
             tvHint.setVisibility(View.GONE);
+            if (splitBackdrop != null) {
+                splitBackdrop.adaptToBitmap(preview);
+            }
         } else {
             tvHint.setText("无法预览这张图的封面");
         }
+
+        tvBrand.setVisibility(View.VISIBLE);
         tvBrand.setText(r.hasVideo()
-                ? "检测格式：" + r.brand
-                : "检测格式：" + r.brand + "（未找到内嵌视频）");
+                ? r.brand
+                : r.brand + " · 无内嵌视频");
 
-        StringBuilder sb = new StringBuilder();
         if (r.imageWidth > 0 && r.imageHeight > 0) {
-            sb.append("封面分辨率：").append(r.imageWidth).append(" × ").append(r.imageHeight)
-                    .append("（原分辨率）\n");
-        }
-        sb.append("封面大小：").append(LivePhotoSplitter.humanBytes(r.imageLength)).append("\n");
-        if (r.hasVideo()) {
-            sb.append("视频大小：").append(LivePhotoSplitter.humanBytes(r.videoLength)).append("\n");
-            sb.append("视频起点：第 ").append(r.videoOffset).append(" 字节");
+            tvMetaRes.setText(r.imageWidth + " × " + r.imageHeight + "（原分辨率）");
         } else {
-            sb.append("这张图里没有内嵌视频");
+            tvMetaRes.setText("未知");
         }
-        tvInfo.setText(sb.toString());
+        tvMetaImgSize.setText(LivePhotoSplitter.humanBytes(r.imageLength));
+        if (r.hasVideo()) {
+            tvMetaVidSize.setText(LivePhotoSplitter.humanBytes(r.videoLength));
+            tvMetaOffset.setText("第 " + r.videoOffset + " 字节");
+            rowMetaOffset.setVisibility(View.VISIBLE);
+            divMetaOffset.setVisibility(View.VISIBLE);
+        } else {
+            tvMetaVidSize.setText("未检测到内嵌视频");
+            rowMetaOffset.setVisibility(View.GONE);
+            divMetaOffset.setVisibility(View.GONE);
+        }
 
-        if (r.hasVideo() || r.kind == LivePhotoSplitter.KIND_HEIC) {
+        if (r.hasVideo()) {
             btnSave.setEnabled(true);
-            tvStatus.setText(r.hasVideo()
-                    ? "点下方按钮，把封面与视频按原分辨率分别存入相册。"
-                    : "这张 HEIC 里没有内嵌视频（iOS 实况是图片 + 单独 MOV），只能导出封面。");
+            btnSave.setText(R.string.split_save);
+            tvStatus.setText("点击下方按钮，把封面与视频按原分辨率分别存入相册。");
+        } else if (r.kind == LivePhotoSplitter.KIND_HEIC) {
+            btnSave.setEnabled(true);
+            btnSave.setText(R.string.split_save_cover_only);
+            tvStatus.setText("这张 HEIC 里没有内嵌视频（iOS 实况是图片 + 单独 MOV），只能导出封面。");
         } else {
             btnSave.setEnabled(false);
+            btnSave.setText(R.string.split_save);
             tvStatus.setText("没有可拆解的内容。");
         }
     }
@@ -260,7 +355,7 @@ public class SplitActivity extends Activity implements View.OnClickListener {
         String name = "split_src_" + System.currentTimeMillis()
                 + (guessExt(uri));
         File f = new File(getCacheDir(), name);
-        ParcelFileDescriptor pfd = cr.openFileDescriptor(uri, "r");
+        ParcelFileDescriptor pfd = IoUtil.openReadFd(this, uri);
         if (pfd == null) {
             throw new IOException("无法打开所选图片");
         }

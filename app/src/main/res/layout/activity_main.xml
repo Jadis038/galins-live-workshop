@@ -1,72 +1,106 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootMain"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/bg_app"
-    android:fitsSystemWindows="true">
+    android:layout_height="match_parent">
 
+    <!-- Full-bleed atmospheric Liquid Glass backdrop -->
+    <com.dsh.livephoto.LiquidBackdropView
+        android:id="@+id/liquidBackdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Main vertical workspace -->
     <LinearLayout
+        android:id="@+id/mainContent"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:paddingBottom="92dp"
-        android:paddingLeft="14dp"
-        android:paddingRight="14dp"
-        android:paddingTop="10dp">
+        android:orientation="vertical">
 
-        <!-- 顶栏 -->
+        <!-- Edge-to-edge Floating Top Bar -->
         <LinearLayout
+            android:id="@+id/topBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="end"
-            android:orientation="horizontal">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingBottom="6dp"
+            android:paddingLeft="16dp"
+            android:paddingRight="14dp"
+            android:paddingTop="12dp">
 
-            <Button
+            <TextView
+                android:id="@+id/tvAppTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="-0.02"
+                android:maxLines="1"
+                android:text="@string/app_name"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <com.dsh.livephoto.LiquidGlassButton
                 android:id="@+id/btnPickLive"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="38dp"
                 android:layout_marginRight="8dp"
-                android:background="@drawable/bg_glass_soft"
-                android:minWidth="0dp"
-                android:paddingLeft="14dp"
-                android:paddingRight="14dp"
+                android:elevation="6dp"
+                android:paddingLeft="13dp"
+                android:paddingRight="13dp"
                 android:text="@string/pick_live_short"
                 android:textColor="@color/text_primary"
-                android:textSize="12sp" />
-            <Button
+                android:textSize="12.5sp" />
+
+            <com.dsh.livephoto.LiquidGlassButton
                 android:id="@+id/btnPickVideo"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_glass_primary"
-                android:minWidth="0dp"
-                android:paddingLeft="16dp"
-                android:paddingRight="16dp"
+                android:layout_height="38dp"
+                android:elevation="8dp"
+                android:paddingLeft="14dp"
+                android:paddingRight="14dp"
                 android:text="@string/pick_video_short"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:textSize="12.5sp" />
         </LinearLayout>
 
-        <TextView
+        <!-- Optional permission notice banner -->
+        <com.dsh.livephoto.LiquidGlassButton
             android:id="@+id/tvPerm"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="@drawable/bg_glass_alert"
-            android:padding="8dp"
+            android:layout_marginBottom="4dp"
+            android:layout_marginLeft="14dp"
+            android:layout_marginRight="14dp"
+            android:layout_marginTop="4dp"
+            android:elevation="4dp"
+            android:gravity="start|center_vertical"
+            android:minHeight="36dp"
+            android:paddingBottom="8dp"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:paddingTop="8dp"
+            android:singleLine="false"
             android:text="@string/perm_missing"
-            android:textColor="#B26A00"
-            android:textSize="11sp"
+            android:textColor="@color/amber_text"
+            android:textSize="11.5sp"
             android:visibility="gone" />
 
-        <!-- 预览 -->
-        <FrameLayout
+        <!-- Hero Preview Stage (Dark Optical Glass Bezel) -->
+        <com.dsh.livephoto.LiquidGlassFrame
+            android:id="@+id/previewStage"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="8dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_glass_preview"
+            android:layout_marginLeft="14dp"
+            android:layout_marginRight="14dp"
+            android:layout_marginTop="6dp"
+            android:layout_weight="0.92"
             android:clipToOutline="true"
-            android:minHeight="140dp">
+            android:elevation="10dp"
+            android:minHeight="178dp">
 
             <ImageView
                 android:id="@+id/ivPreview"
@@ -82,110 +116,326 @@
                 android:layout_gravity="center"
                 android:visibility="gone" />
 
-            <TextView
-                android:id="@+id/tvPreviewHint"
+            <!-- Interactive Empty State -->
+            <LinearLayout
+                android:id="@+id/emptyStage"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:clickable="true"
+                android:focusable="true"
                 android:gravity="center"
-                android:paddingLeft="18dp"
-                android:paddingRight="18dp"
-                android:text="@string/tap_to_pick"
-                android:textColor="@color/preview_hint"
-                android:textSize="12sp" />
+                android:orientation="vertical"
+                android:padding="24dp">
+
+                <com.dsh.livephoto.LiquidGlassFrame
+                    android:id="@+id/emptyBadge"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_marginBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="@string/app_name"
+                        android:src="@drawable/ic_live_photo"
+                        android:tint="#F0FFFFFF" />
+                </com.dsh.livephoto.LiquidGlassFrame>
+
+                <TextView
+                    android:id="@+id/tvPreviewHint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="@string/empty_stage_title"
+                    android:textColor="#F5F8FF"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center"
+                    android:text="@string/empty_stage_sub"
+                    android:textColor="#AAB7CC"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
 
             <com.dsh.livephoto.CropOverlayView
                 android:id="@+id/cropOverlay"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
 
-            <Button
+            <!-- Floating top-left cover status pill -->
+            <com.dsh.livephoto.LiquidGlassButton
+                android:id="@+id/tvCoverBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:layout_gravity="top|start"
+                android:layout_marginLeft="10dp"
+                android:layout_marginTop="10dp"
+                android:clickable="false"
+                android:focusable="false"
+                android:maxWidth="170dp"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:textColor="#F5FFFFFF"
+                android:textSize="10.5sp"
+                android:visibility="gone" />
+
+            <!-- Floating top-right media spec pill -->
+            <com.dsh.livephoto.LiquidGlassButton
+                android:id="@+id/tvInfo"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:layout_gravity="top|end"
+                android:layout_marginRight="10dp"
+                android:layout_marginTop="10dp"
+                android:clickable="false"
+                android:focusable="false"
+                android:maxWidth="210dp"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:text="@string/no_video"
+                android:textColor="#E6FFFFFF"
+                android:textSize="10.5sp"
+                android:visibility="gone" />
+
+            <!-- Floating top-center crop guidance pill -->
+            <com.dsh.livephoto.LiquidGlassButton
+                android:id="@+id/tvCropBanner"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_gravity="top|center_horizontal"
+                android:layout_marginTop="10dp"
+                android:clickable="false"
+                android:focusable="false"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:text="@string/crop_hint_overlay"
+                android:textColor="#FFFFFFFF"
+                android:textSize="11sp"
+                android:visibility="gone" />
+
+            <!-- Floating bottom-center preview toggle pill -->
+            <com.dsh.livephoto.LiquidGlassButton
                 android:id="@+id/btnPreview"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="34dp"
                 android:layout_gravity="bottom|center_horizontal"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_glass_soft"
+                android:layout_marginBottom="10dp"
                 android:elevation="6dp"
-                android:minHeight="0dp"
-                android:minWidth="0dp"
-                android:paddingBottom="5dp"
-                android:paddingLeft="18dp"
-                android:paddingRight="18dp"
-                android:paddingTop="5dp"
-                android:text="@string/preview"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp" />
-        </FrameLayout>
+                android:paddingLeft="14dp"
+                android:paddingRight="16dp"
+                android:text="@string/preview_play"
+                android:textColor="#FFFFFFFF"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </com.dsh.livephoto.LiquidGlassFrame>
 
-        <!-- 控件区（可滚动）：时间轴 + 导出设置 + 操作 -->
+        <!-- Scrollable Liquid Glass Studio Deck -->
         <ScrollView
+            android:id="@+id/mainScroll"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1.45"
+            android:layout_weight="1.15"
             android:clipToPadding="false"
-            android:fillViewport="false">
+            android:fillViewport="false"
+            android:overScrollMode="never"
+            android:paddingBottom="104dp"
+            android:scrollbars="none">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingTop="4dp">
+                android:paddingTop="10dp">
 
-                <TextView
-                    android:id="@+id/tvInfo"
+                <!-- Card 1: Timeline & Cover Workbench -->
+                <com.dsh.livephoto.LiquidGlassLayout
+                    android:id="@+id/cardWorkbench"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:maxLines="2"
-                    android:text="@string/no_video"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="10sp" />
-
-                <com.dsh.livephoto.TimelineView
-                    android:id="@+id/timeline"
-                    android:layout_width="match_parent"
-                    android:layout_height="66dp"
-                    android:layout_marginTop="2dp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/tvTime"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="--:--.--"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-
-                    <TextView
-                        android:id="@+id/tvTrimInfo"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <!-- 导出设置 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:background="@drawable/bg_glass_card"
+                    android:layout_marginLeft="14dp"
+                    android:layout_marginRight="14dp"
                     android:elevation="8dp"
                     android:orientation="vertical"
-                    android:padding="12dp">
+                    android:paddingBottom="14dp"
+                    android:paddingLeft="14dp"
+                    android:paddingRight="14dp"
+                    android:paddingTop="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvTime"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="sans-serif-medium"
+                            android:fontFeatureSettings="tnum"
+                            android:text="--:--.--"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/tvTrimInfo"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-medium"
+                            android:fontFeatureSettings="tnum"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+
+                    <com.dsh.livephoto.TimelineView
+                        android:id="@+id/timeline"
+                        android:layout_width="match_parent"
+                        android:layout_height="74dp"
+                        android:layout_marginTop="4dp" />
+
+                    <!-- Frame Nudge Row -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <com.dsh.livephoto.LiquidGlassButton
+                            android:id="@+id/btnMinus1s"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_marginRight="6dp"
+                            android:layout_weight="1"
+                            android:text="@string/minus_1s"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12sp" />
+
+                        <com.dsh.livephoto.LiquidGlassButton
+                            android:id="@+id/btnMinusFrame"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_marginRight="6dp"
+                            android:layout_weight="1"
+                            android:text="@string/minus_frame"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12sp" />
+
+                        <com.dsh.livephoto.LiquidGlassButton
+                            android:id="@+id/btnPlusFrame"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_marginRight="6dp"
+                            android:layout_weight="1"
+                            android:text="@string/plus_frame"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12sp" />
+
+                        <com.dsh.livephoto.LiquidGlassButton
+                            android:id="@+id/btnPlus1s"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:text="@string/plus_1s"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <!-- Primary Cover Row -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <com.dsh.livephoto.LiquidGlassButton
+                            android:id="@+id/btnUseFrame"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_marginRight="10dp"
+                            android:layout_weight="1"
+                            android:elevation="6dp"
+                            android:text="@string/use_frame_short"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp" />
+
+                        <com.dsh.livephoto.LiquidGlassButton
+                            android:id="@+id/btnPickImage"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="1"
+                            android:elevation="4dp"
+                            android:text="@string/pick_image_short"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <!-- Cover Transform Utility Row -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <com.dsh.livephoto.LiquidGlassButton
+                            android:id="@+id/btnRotate"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_marginRight="8dp"
+                            android:layout_weight="1"
+                            android:text="@string/rotate_short"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11.5sp" />
+
+                        <com.dsh.livephoto.LiquidGlassButton
+                            android:id="@+id/btnCrop"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_marginRight="8dp"
+                            android:layout_weight="1"
+                            android:text="@string/crop_short"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11.5sp" />
+
+                        <com.dsh.livephoto.LiquidGlassButton
+                            android:id="@+id/btnCropReset"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:text="@string/crop_reset_short"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+                </com.dsh.livephoto.LiquidGlassLayout>
+
+                <!-- Card 2: Inline Export Settings -->
+                <com.dsh.livephoto.LiquidGlassLayout
+                    android:id="@+id/cardSettings"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="14dp"
+                    android:layout_marginRight="14dp"
+                    android:layout_marginTop="12dp"
+                    android:elevation="8dp"
+                    android:orientation="vertical"
+                    android:padding="16dp">
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/section_output"
+                        android:layout_marginBottom="12dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/section_settings"
                         android:textColor="@color/text_primary"
-                        android:textSize="13sp"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
 
+                    <!-- Clip Duration -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -193,296 +443,242 @@
                         android:orientation="horizontal">
 
                         <TextView
-                            android:layout_width="56dp"
+                            android:layout_width="44dp"
                             android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-medium"
+                            android:text="@string/clip"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12.5sp" />
+
+                        <com.dsh.livephoto.LiquidSegmentedControl
+                            android:id="@+id/segClip"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1" />
+                    </LinearLayout>
+
+                    <!-- Quality -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="44dp"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-medium"
                             android:text="@string/quality"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12.5sp" />
 
-                        <Spinner
-                            android:id="@+id/spQuality"
+                        <com.dsh.livephoto.LiquidSegmentedControl
+                            android:id="@+id/segQuality"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
+                            android:layout_height="36dp"
                             android:layout_weight="1" />
                     </LinearLayout>
 
+                    <!-- Cover Resolution Mode -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
                         <TextView
-                            android:layout_width="56dp"
+                            android:layout_width="44dp"
                             android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-medium"
                             android:text="@string/cover_size"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12.5sp" />
 
-                        <Spinner
-                            android:id="@+id/spCover"
+                        <com.dsh.livephoto.LiquidSegmentedControl
+                            android:id="@+id/segCover"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
+                            android:layout_height="36dp"
                             android:layout_weight="1" />
                     </LinearLayout>
 
+                    <!-- Audio Mode -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
                         <TextView
-                            android:layout_width="56dp"
+                            android:layout_width="44dp"
                             android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-medium"
                             android:text="@string/audio"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12.5sp" />
 
-                        <Spinner
-                            android:id="@+id/spAudio"
+                        <com.dsh.livephoto.LiquidSegmentedControl
+                            android:id="@+id/segAudio"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
+                            android:layout_height="36dp"
                             android:layout_weight="1" />
+                    </LinearLayout>
 
-                        <Button
-                            android:id="@+id/btnPickAudio"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_glass_soft"
-                            android:minWidth="0dp"
+                    <!-- Expandable Custom Audio Strip -->
+                    <LinearLayout
+                        android:id="@+id/audioRowExtra"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <com.dsh.livephoto.LiquidGlassButton
+                            android:id="@+id/tvAudioInfo"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_marginRight="8dp"
+                            android:layout_weight="1"
+                            android:gravity="start|center_vertical"
                             android:paddingLeft="12dp"
                             android:paddingRight="12dp"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+
+                        <com.dsh.livephoto.LiquidGlassButton
+                            android:id="@+id/btnPickAudio"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:paddingLeft="14dp"
+                            android:paddingRight="14dp"
                             android:text="@string/pick_audio"
-                            android:textColor="@color/text_primary"
-                            android:textSize="11sp"
-                            android:visibility="gone" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/tvAudioInfo"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="10sp"
-                        android:visibility="gone" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="48dp"
-                            android:layout_height="wrap_content"
-                            android:text="@string/clip"
-                            android:textColor="@color/text_primary"
+                            android:textColor="@color/brand"
                             android:textSize="12sp" />
-
-                        <Spinner
-                            android:id="@+id/spClip"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1" />
                     </LinearLayout>
 
-                    <LinearLayout
+                    <View
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
+                        android:layout_height="1px"
+                        android:layout_marginBottom="10dp"
+                        android:layout_marginTop="12dp"
+                        android:background="@color/glass_divider" />
+
+                    <!-- Format Selector Row -->
+                    <LinearLayout
+                        android:id="@+id/rowFormat"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:clickable="true"
+                        android:focusable="true"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
                         <TextView
-                            android:layout_width="48dp"
+                            android:layout_width="44dp"
                             android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-medium"
                             android:text="@string/live_format"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12.5sp" />
 
-                        <Spinner
-                            android:id="@+id/spFormat"
+                        <TextView
+                            android:id="@+id/tvFormatValue"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1" />
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:fontFamily="sans-serif-medium"
+                            android:gravity="end"
+                            android:maxLines="1"
+                            android:paddingRight="4dp"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12.5sp" />
+
+                        <ImageView
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:contentDescription="@string/live_format"
+                            android:src="@drawable/ic_chevron_right"
+                            android:tint="@color/text_tertiary" />
                     </LinearLayout>
 
-                    <TextView
+                    <!-- Brand Detection Banner -->
+                    <com.dsh.livephoto.LiquidGlassButton
                         android:id="@+id/tvBrand"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
+                        android:clickable="false"
+                        android:focusable="false"
+                        android:gravity="start|center_vertical"
+                        android:minHeight="32dp"
+                        android:paddingBottom="6dp"
+                        android:paddingLeft="11dp"
+                        android:paddingRight="11dp"
+                        android:paddingTop="6dp"
+                        android:singleLine="false"
                         android:textColor="@color/text_primary"
                         android:textSize="11sp" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
                         android:text="@string/brand_auto_note"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="10sp" />
-                </LinearLayout>
+                        android:textColor="@color/text_tertiary"
+                        android:textSize="10.5sp" />
+                </com.dsh.livephoto.LiquidGlassLayout>
 
-                <!-- 帧导航 -->
-                <LinearLayout
+                <!-- Compact Status Feedback Card -->
+                <com.dsh.livephoto.LiquidGlassLayout
+                    android:id="@+id/statusCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:orientation="horizontal">
+                    android:layout_marginLeft="14dp"
+                    android:layout_marginRight="14dp"
+                    android:layout_marginTop="10dp"
+                    android:elevation="4dp"
+                    android:orientation="vertical"
+                    android:paddingBottom="10dp"
+                    android:paddingLeft="14dp"
+                    android:paddingRight="14dp"
+                    android:paddingTop="10dp"
+                    android:visibility="gone">
 
-                    <Button
-                        android:id="@+id/btnMinus1s"
-                        android:layout_width="0dp"
+                    <TextView
+                        android:id="@+id/tvStatus"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_glass_soft"
-                        android:minWidth="0dp"
-                        android:paddingLeft="0dp"
-                        android:paddingRight="0dp"
-                        android:text="@string/minus_1s"
+                        android:lineSpacingExtra="2dp"
+                        android:maxLines="5"
                         android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
+                        android:textSize="11.5sp" />
+                </com.dsh.livephoto.LiquidGlassLayout>
 
-                    <Button
-                        android:id="@+id/btnMinusFrame"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_glass_soft"
-                        android:minWidth="0dp"
-                        android:paddingLeft="0dp"
-                        android:paddingRight="0dp"
-                        android:text="@string/minus_frame"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-
-                    <Button
-                        android:id="@+id/btnPlusFrame"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_glass_soft"
-                        android:minWidth="0dp"
-                        android:paddingLeft="0dp"
-                        android:paddingRight="0dp"
-                        android:text="@string/plus_frame"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-
-                    <Button
-                        android:id="@+id/btnPlus1s"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_glass_soft"
-                        android:minWidth="0dp"
-                        android:paddingLeft="0dp"
-                        android:paddingRight="0dp"
-                        android:text="@string/plus_1s"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <!-- 打点 / 上传封面 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btnUseFrame"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_glass_accent"
-                        android:minWidth="0dp"
-                        android:text="@string/use_frame"
-                        android:textColor="#FFFFFF"
-                        android:textSize="12sp" />
-
-                    <Button
-                        android:id="@+id/btnPickImage"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_glass_soft"
-                        android:minWidth="0dp"
-                        android:text="@string/pick_image_short"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btnRotate"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_glass_soft"
-                        android:minWidth="0dp"
-                        android:paddingLeft="0dp"
-                        android:paddingRight="0dp"
-                        android:text="@string/rotate_short"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-
-                    <Button
-                        android:id="@+id/btnCrop"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_glass_soft"
-                        android:minWidth="0dp"
-                        android:paddingLeft="0dp"
-                        android:paddingRight="0dp"
-                        android:text="@string/crop_short"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-
-                    <Button
-                        android:id="@+id/btnCropReset"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_glass_soft"
-                        android:minWidth="0dp"
-                        android:paddingLeft="0dp"
-                        android:paddingRight="0dp"
-                        android:text="@string/crop_reset_short"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:maxLines="4"
-                    android:textColor="@color/text_primary"
-                    android:textSize="10sp" />
-
+                <!-- Exact Required Credits Footer -->
                 <TextView
                     android:id="@+id/tvTips"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="12dp"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginRight="16dp"
+                    android:layout_marginTop="14dp"
                     android:gravity="center"
-                    android:maxLines="2"
+                    android:lineSpacingExtra="3dp"
                     android:text="@string/tips"
                     android:textColor="@color/text_secondary"
-                    android:textSize="10sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
         </ScrollView>
     </LinearLayout>
 
-    <!-- 底部悬浮导出 -->
+    <!-- Floating Bottom Export Dock -->
     <LinearLayout
+        android:id="@+id/bottomDock"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
@@ -491,26 +687,26 @@
         android:paddingBottom="14dp"
         android:paddingLeft="16dp"
         android:paddingRight="16dp"
-        android:paddingTop="10dp">
+        android:paddingTop="14dp">
 
         <ProgressBar
             android:id="@+id/pbProgress"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
+            android:layout_height="6dp"
+            android:layout_marginBottom="9dp"
             android:max="100"
             android:progress="0"
+            android:progressDrawable="@drawable/bg_glass_progress"
             android:visibility="gone" />
 
-        <Button
+        <com.dsh.livephoto.LiquidGlassButton
             android:id="@+id/btnGenerate"
             android:layout_width="match_parent"
             android:layout_height="54dp"
-            android:background="@drawable/bg_glass_primary"
-            android:elevation="18dp"
+            android:elevation="14dp"
             android:text="@string/generate"
             android:textColor="#FFFFFF"
-            android:textSize="15sp" />
+            android:textSize="16sp" />
     </LinearLayout>
 </FrameLayout>

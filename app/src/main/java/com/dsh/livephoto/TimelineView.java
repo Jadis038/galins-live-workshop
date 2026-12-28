@@ -3,10 +3,12 @@ package com.dsh.livephoto;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
@@ -15,18 +17,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 视频时间轴：缩略图条 + 可拖拽的裁剪起止把手 + 播放头 + 封面打点器。
+ * Video timeline: rounded filmstrip thumbnails, Liquid Glass trim rails & handles,
+ * glowing playhead needle, and coral-rose cover pin.
  */
 public class TimelineView extends View {
 
     public interface Listener {
-        /** 拖动裁剪把手后回调 */
         void onTrimChanged(long startMs, long endMs);
 
-        /** 播放头移动（预览帧变化） */
         void onPlayheadChanged(long ms);
 
-        /** 封面打点位置变化 */
         void onCoverChanged(long ms);
     }
 
@@ -39,22 +39,33 @@ public class TimelineView extends View {
 
     private final List<Bitmap> thumbs = new ArrayList<Bitmap>();
     private final Paint thumbPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final Paint dimPaint = new Paint();
+    private final Paint dimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint railPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint handleEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint gripPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint playheadShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint playheadPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint coverPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint coverRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint emptyPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint emptyStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint tickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
     private final Rect srcRect = new Rect();
     private final RectF dstRect = new RectF();
+    private final RectF trackRect = new RectF();
+    private final RectF handleRect = new RectF();
+    private final Path clipPath = new Path();
 
     private long durationMs = 0L;
     private long trimStartMs = 0L;
     private long trimEndMs = 0L;
     private long playheadMs = 0L;
     private long coverMs = -1L;
-    private long maxTrimMs = 0L;     // 0 = 不限
-    private long segmentGrabMs = 0L; // 整条拖动时按下的位置
+    private long maxTrimMs = 0L;
+    private long segmentGrabMs = 0L;
     private boolean segmentMoved = false;
 
     private int dragMode = DRAG_NONE;
@@ -76,20 +87,49 @@ public class TimelineView extends View {
     }
 
     private void init() {
-        dimPaint.setColor(0x8C000000);
-        handlePaint.setColor(0xFFFFFFFF);
-        handleEdgePaint.setColor(0xCC2E7DFF);
+        dimPaint.setColor(0x9E0A0E17);
+        railPaint.setColor(0xF2FFFFFF);
+        railPaint.setStyle(Paint.Style.STROKE);
+        railPaint.setStrokeWidth(dp(2.5f));
+        handlePaint.setColor(0xF7FFFFFF);
+        handleEdgePaint.setColor(0x88007AFF);
         handleEdgePaint.setStyle(Paint.Style.STROKE);
-        handleEdgePaint.setStrokeWidth(dp(1.5f));
+        handleEdgePaint.setStrokeWidth(dp(1.2f));
+        gripPaint.setColor(0x66101828);
+        gripPaint.setStrokeWidth(dp(1.6f));
+        gripPaint.setStrokeCap(Paint.Cap.ROUND);
+
+        playheadShadowPaint.setColor(0x66000000);
+        playheadShadowPaint.setStrokeWidth(dp(4.6f));
+        playheadShadowPaint.setStrokeCap(Paint.Cap.ROUND);
         playheadPaint.setColor(0xFFFFFFFF);
-        playheadPaint.setStrokeWidth(dp(2f));
-        coverPaint.setColor(0xFFFF3B6B);
-        emptyPaint.setColor(0xFF20242A);
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        playheadPaint.setStrokeWidth(dp(2.2f));
+        playheadPaint.setStrokeCap(Paint.Cap.ROUND);
+
+        coverPaint.setColor(0xFFFF375F);
+        coverPaint.setStrokeWidth(dp(1.8f));
+        coverRingPaint.setColor(0xFFFFFFFF);
+        coverRingPaint.setStyle(Paint.Style.STROKE);
+        coverRingPaint.setStrokeWidth(dp(1.5f));
+
+        emptyPaint.setColor(0x1F0E1525);
+        emptyStrokePaint.setColor(0x220E1525);
+        emptyStrokePaint.setStyle(Paint.Style.STROKE);
+        emptyStrokePaint.setStrokeWidth(dp(1f));
+        tickPaint.setColor(0x280E1525);
+        tickPaint.setStrokeWidth(dp(1f));
+        tickPaint.setStrokeCap(Paint.Cap.ROUND);
+        hintPaint.setColor(0xFF5D6B82);
+        hintPaint.setTextAlign(Paint.Align.CENTER);
+        hintPaint.setTextSize(sp(11.5f));
     }
 
     private float dp(float v) {
         return v * getResources().getDisplayMetrics().density;
+    }
+
+    private float sp(float v) {
+        return v * getResources().getDisplayMetrics().scaledDensity;
     }
 
     public void setListener(Listener l) {
@@ -115,6 +155,7 @@ public class TimelineView extends View {
     public void setVideoDuration(long ms) {
         durationMs = Math.max(0L, ms);
         trimStartMs = 0L;
+        trimEndMs = durationMs;
         playheadMs = 0L;
         coverMs = -1L;
         invalidate();
@@ -130,8 +171,8 @@ public class TimelineView extends View {
         invalidate();
     }
 
-    /** 预设时长上限（0 = 不限）：区间只能比它短，不能更长 */
     public void setMaxTrimLength(long ms) {
+        android.util.Log.i("LPS", "setMaxTrimLength ms=" + ms + " dur=" + durationMs);
         maxTrimMs = Math.max(0L, ms);
         if (durationMs > 0) {
             long[] r = TrimMath.clampToMax(trimStartMs, trimEndMs, durationMs, maxTrimMs);
@@ -145,8 +186,8 @@ public class TimelineView extends View {
         return maxTrimMs;
     }
 
-    /** 把裁剪区间设成指定长度（预设选择时调用） */
     public void setTrimLength(long lengthMs) {
+        android.util.Log.i("LPS", "setTrimLength len=" + lengthMs + " dur=" + durationMs);
         if (durationMs <= 0) {
             return;
         }
@@ -189,7 +230,7 @@ public class TimelineView extends View {
     }
 
     private float pad() {
-        return dp(11f);
+        return dp(12f);
     }
 
     private float xForTime(long ms) {
@@ -225,53 +266,109 @@ public class TimelineView extends View {
         if (w <= 0 || h <= 0) {
             return;
         }
-        float radius = dp(10f);
-        RectF track = new RectF(pad(), dp(14f), w - pad(), h - dp(14f));
-        // 底
-        canvas.drawRoundRect(track, radius, radius, emptyPaint);
-        // 缩略图
-        if (!thumbs.isEmpty() && durationMs > 0) {
+        float radius = dp(12f);
+        float top = dp(15f);
+        float bottom = h - dp(13f);
+        trackRect.set(pad(), top, w - pad(), bottom);
+
+        if (durationMs <= 0) {
+            // Sleek frosted empty filmstrip track
+            canvas.drawRoundRect(trackRect, radius, radius, emptyPaint);
+            canvas.drawRoundRect(trackRect, radius, radius, emptyStrokePaint);
+            int ticks = 18;
+            float innerW = trackRect.width() - dp(16f);
+            for (int i = 0; i <= ticks; i++) {
+                float tx = trackRect.left + dp(8f) + innerW * (i / (float) ticks);
+                float tickH = (i % 6 == 0) ? dp(10f) : dp(5f);
+                canvas.drawLine(tx, trackRect.top + dp(4f), tx, trackRect.top + dp(4f) + tickH, tickPaint);
+                canvas.drawLine(tx, trackRect.bottom - dp(4f) - tickH, tx, trackRect.bottom - dp(4f), tickPaint);
+            }
+            Paint.FontMetrics fm = hintPaint.getFontMetrics();
+            float ty = trackRect.centerY() - (fm.ascent + fm.descent) * 0.5f;
+            canvas.drawText("载入视频后可拖动裁剪与选帧", trackRect.centerX(), ty, hintPaint);
+            return;
+        }
+
+        // Clip rounded track for thumbnails and outer dim masks
+        clipPath.reset();
+        clipPath.addRoundRect(trackRect, radius, radius, Path.Direction.CW);
+        int save = canvas.save();
+        canvas.clipPath(clipPath);
+
+        // Dark track base behind thumbs
+        emptyPaint.setColor(0xFF141821);
+        canvas.drawRect(trackRect, emptyPaint);
+        emptyPaint.setColor(0x1F0E1525);
+
+        if (!thumbs.isEmpty()) {
             int n = thumbs.size();
-            float tw = (w - pad() * 2) / (float) n;
-            canvas.save();
-            canvas.clipRect(track);
+            float tw = trackRect.width() / (float) n;
             for (int i = 0; i < n; i++) {
                 Bitmap bmp = thumbs.get(i);
                 if (bmp == null || bmp.isRecycled()) {
                     continue;
                 }
                 srcRect.set(0, 0, bmp.getWidth(), bmp.getHeight());
-                dstRect.set(pad() + i * tw, track.top, pad() + (i + 1) * tw, track.bottom);
+                dstRect.set(trackRect.left + i * tw, trackRect.top,
+                        trackRect.left + (i + 1) * tw + 0.5f, trackRect.bottom);
                 canvas.drawBitmap(bmp, srcRect, dstRect, thumbPaint);
             }
-            canvas.restore();
         }
-        // 裁剪区外压暗
+
+        // Frosted dark veil outside trim range
         float xs = xForTime(trimStartMs);
         float xe = xForTime(trimEndMs);
-        canvas.drawRect(pad(), track.top, xs, track.bottom, dimPaint);
-        canvas.drawRect(xe, track.top, w - pad(), track.bottom, dimPaint);
-        // 裁剪把手
-        drawHandle(canvas, xs, track);
-        drawHandle(canvas, xe, track);
-        // 播放头
+        if (xs > trackRect.left) {
+            canvas.drawRect(trackRect.left, trackRect.top, xs, trackRect.bottom, dimPaint);
+        }
+        if (xe < trackRect.right) {
+            canvas.drawRect(xe, trackRect.top, trackRect.right, trackRect.bottom, dimPaint);
+        }
+        canvas.restoreToCount(save);
+
+        // Subtle outer track rim
+        canvas.drawRoundRect(trackRect, radius, radius, emptyStrokePaint);
+
+        // Luminous Liquid Glass trim rails connecting handles
+        railPaint.setShader(new LinearGradient(xs, top, xe, top,
+                new int[]{0xFF0A84FF, 0xFFFFFFFF, 0xFF0A84FF},
+                new float[]{0f, 0.5f, 1f},
+                Shader.TileMode.CLAMP));
+        canvas.drawLine(xs, top + dp(1.2f), xe, top + dp(1.2f), railPaint);
+        canvas.drawLine(xs, bottom - dp(1.2f), xe, bottom - dp(1.2f), railPaint);
+        railPaint.setShader(null);
+
+        // Sculpted glass trim handles
+        drawHandle(canvas, xs, trackRect);
+        drawHandle(canvas, xe, trackRect);
+
+        // Glowing playhead needle + bottom knob
         float xp = xForTime(playheadMs);
-        canvas.drawLine(xp, track.top - dp(4f), xp, track.bottom + dp(4f), playheadPaint);
-        canvas.drawCircle(xp, track.bottom + dp(4f), dp(3.5f), playheadPaint);
-        // 封面打点
-        if (coverMs >= 0 && durationMs > 0) {
+        float phTop = trackRect.top - dp(4f);
+        float phBot = trackRect.bottom + dp(5f);
+        canvas.drawLine(xp, phTop, xp, phBot, playheadShadowPaint);
+        canvas.drawLine(xp, phTop, xp, phBot, playheadPaint);
+        canvas.drawCircle(xp, phBot, dp(4f), playheadShadowPaint);
+        canvas.drawCircle(xp, phBot, dp(3.3f), playheadPaint);
+
+        // Coral-rose cover pin above the track
+        if (coverMs >= 0) {
             float xc = xForTime(coverMs);
-            float top = track.top - dp(9f);
-            canvas.drawCircle(xc, top, dp(4.5f), coverPaint);
-            canvas.drawLine(xc, top, xc, track.top, coverPaint);
+            float pinY = trackRect.top - dp(8.5f);
+            canvas.drawLine(xc, pinY + dp(3.5f), xc, trackRect.top + dp(1f), coverPaint);
+            canvas.drawCircle(xc, pinY, dp(5.2f), coverPaint);
+            canvas.drawCircle(xc, pinY, dp(5.2f), coverRingPaint);
         }
     }
 
     private void drawHandle(Canvas canvas, float x, RectF track) {
-        float w = dp(7f);
-        RectF r = new RectF(x - w / 2f, track.top, x + w / 2f, track.bottom);
-        canvas.drawRoundRect(r, dp(3f), dp(3f), handlePaint);
-        canvas.drawRoundRect(r, dp(3f), dp(3f), handleEdgePaint);
+        float hw = dp(10f);
+        float r = dp(4.5f);
+        handleRect.set(x - hw * 0.5f, track.top - dp(1f), x + hw * 0.5f, track.bottom + dp(1f));
+        canvas.drawRoundRect(handleRect, r, r, handlePaint);
+        canvas.drawRoundRect(handleRect, r, r, handleEdgePaint);
+        float gripH = track.height() * 0.34f;
+        canvas.drawLine(x, track.centerY() - gripH * 0.5f, x, track.centerY() + gripH * 0.5f, gripPaint);
     }
 
     @Override
@@ -280,7 +377,7 @@ public class TimelineView extends View {
             return false;
         }
         float x = event.getX();
-        float slop = dp(20f);
+        float slop = dp(22f);
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
                 float xs = xForTime(trimStartMs);
@@ -342,7 +439,6 @@ public class TimelineView extends View {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
-                // 点按（没拖动）：把播放头移到这里
                 if (dragMode == DRAG_SEGMENT && !segmentMoved) {
                     playheadMs = timeForX(event.getX());
                     notifyPlayhead();

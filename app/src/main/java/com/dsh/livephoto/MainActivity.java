@@ -11,6 +11,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,16 +21,19 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.widget.ArrayAdapter;
-import android.widget.Button;
-import android.widget.CheckBox;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.RadioButton;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
-import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -59,11 +64,13 @@ public class MainActivity extends Activity implements View.OnClickListener {
 
     /** 0 = 跟随视频原分辨率 */
     /** 画质：原画质 = 与源视频同码率；低画质 = 约 50% 码率 */
-    private static final String[] QUALITY_LABELS = {"原画质（同源码率）", "低画质（≈50% 码率）"};
+    private static final String[] QUALITY_LABELS = {"原画质", "低画质 50%"};
     /** 封面：跟随视频；自定义封面时可保持其原分辨率 */
-    private static final String[] COVER_MODE_LABELS = {"跟随视频", "保持封面分辨率"};
+    private static final String[] COVER_MODE_LABELS = {"跟随视频", "保持原分辨率"};
     /** 音频：原声 / 静音 / 自定义音频文件 */
-    private static final String[] AUDIO_LABELS = {"原声", "静音", "自定义音频（实验性）"};
+    private static final String[] AUDIO_LABELS = {"原声", "静音", "自定义(实验)"};
+    /** 紧凑分段按钮标签，与 CLIP_LIMITS_MS 一一对应 */
+    private static final String[] CLIP_SEG_LABELS = {"完整", "3 秒", "5 秒", "10 秒"};
     /** 下拉索引 0 = 自动检测；其余为强制指定 */
     private static final int[] FORMAT_MODES = {
             -2,
@@ -103,8 +110,21 @@ public class MainActivity extends Activity implements View.OnClickListener {
     private final ExecutorService netWorker = Executors.newSingleThreadExecutor();
     private SharedPreferences prefs;
 
-    private TextView tvInfo;
-    private TextView tvPerm;
+    private LiquidBackdropView liquidBackdrop;
+    private View topBar;
+    private View bottomDock;
+    private ScrollView mainScroll;
+    private LiquidGlassFrame previewStage;
+    private LiquidGlassFrame emptyBadge;
+    private View emptyStage;
+    private LiquidGlassLayout cardWorkbench;
+    private LiquidGlassLayout cardSettings;
+    private LiquidGlassLayout statusCard;
+
+    private LiquidGlassButton tvInfo;
+    private LiquidGlassButton tvPerm;
+    private LiquidGlassButton tvCoverBadge;
+    private LiquidGlassButton tvCropBanner;
     private TextView tvTime;
     private TextView tvTrimInfo;
     private TextView tvStatus;
@@ -113,28 +133,32 @@ public class MainActivity extends Activity implements View.OnClickListener {
     private ProgressBar pbProgress;
     private CropOverlayView cropOverlay;
     private TimelineView timeline;
-    private Button btnPickVideo;
-    private Button btnPickImage;
-    private Button btnUseFrame;
-    private Button btnGenerate;
-    private Button btnRotate;
-    private Button btnCrop;
-    private Button btnCropReset;
-    private Button btnPreview;
-    private Button btnPickLive;
+    private LiquidGlassButton btnPickVideo;
+    private LiquidGlassButton btnPickImage;
+    private LiquidGlassButton btnUseFrame;
+    private LiquidGlassButton btnGenerate;
+    private LiquidGlassButton btnRotate;
+    private LiquidGlassButton btnCrop;
+    private LiquidGlassButton btnCropReset;
+    private LiquidGlassButton btnPreview;
+    private LiquidGlassButton btnPickLive;
     private android.widget.VideoView vvPreview;
-    private Spinner spQuality;
-    private Spinner spCover;
-    private Spinner spAudio;
-    private Button btnPickAudio;
-    private TextView tvAudioInfo;
-    private Spinner spClip;
-    private TextView tvBrand;
-    private Spinner spFormat;
-    private Button btnMinus1s;
-    private Button btnMinusFrame;
-    private Button btnPlusFrame;
-    private Button btnPlus1s;
+    private LiquidSegmentedControl segQuality;
+    private LiquidSegmentedControl segCover;
+    private LiquidSegmentedControl segAudio;
+    private View audioRowExtra;
+    private LiquidGlassButton btnPickAudio;
+    private LiquidGlassButton tvAudioInfo;
+    private LiquidSegmentedControl segClip;
+    private LiquidGlassButton tvBrand;
+    private View rowFormat;
+    private TextView tvFormatValue;
+    private LiquidGlassButton btnMinus1s;
+    private LiquidGlassButton btnMinusFrame;
+    private LiquidGlassButton btnPlusFrame;
+    private LiquidGlassButton btnPlus1s;
+    private boolean previewPlaying = false;
+    private File currentPreviewFile = null;
 
     private volatile FrameSource source;
     private Uri videoUri;
@@ -198,11 +222,25 @@ public class MainActivity extends Activity implements View.OnClickListener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setupEdgeToEdge();
         setContentView(R.layout.activity_main);
         prefs = getSharedPreferences("prefs", MODE_PRIVATE);
 
-        tvInfo = (TextView) findViewById(R.id.tvInfo);
-        tvPerm = (TextView) findViewById(R.id.tvPerm);
+        liquidBackdrop = (LiquidBackdropView) findViewById(R.id.liquidBackdrop);
+        topBar = findViewById(R.id.topBar);
+        bottomDock = findViewById(R.id.bottomDock);
+        mainScroll = (ScrollView) findViewById(R.id.mainScroll);
+        previewStage = (LiquidGlassFrame) findViewById(R.id.previewStage);
+        emptyBadge = (LiquidGlassFrame) findViewById(R.id.emptyBadge);
+        emptyStage = findViewById(R.id.emptyStage);
+        cardWorkbench = (LiquidGlassLayout) findViewById(R.id.cardWorkbench);
+        cardSettings = (LiquidGlassLayout) findViewById(R.id.cardSettings);
+        statusCard = (LiquidGlassLayout) findViewById(R.id.statusCard);
+
+        tvInfo = (LiquidGlassButton) findViewById(R.id.tvInfo);
+        tvPerm = (LiquidGlassButton) findViewById(R.id.tvPerm);
+        tvCoverBadge = (LiquidGlassButton) findViewById(R.id.tvCoverBadge);
+        tvCropBanner = (LiquidGlassButton) findViewById(R.id.tvCropBanner);
         tvTime = (TextView) findViewById(R.id.tvTime);
         tvTrimInfo = (TextView) findViewById(R.id.tvTrimInfo);
         tvStatus = (TextView) findViewById(R.id.tvStatus);
@@ -211,27 +249,62 @@ public class MainActivity extends Activity implements View.OnClickListener {
         pbProgress = (ProgressBar) findViewById(R.id.pbProgress);
         cropOverlay = (CropOverlayView) findViewById(R.id.cropOverlay);
         timeline = (TimelineView) findViewById(R.id.timeline);
-        btnPickVideo = (Button) findViewById(R.id.btnPickVideo);
-        btnPickImage = (Button) findViewById(R.id.btnPickImage);
-        btnUseFrame = (Button) findViewById(R.id.btnUseFrame);
-        btnGenerate = (Button) findViewById(R.id.btnGenerate);
-        btnRotate = (Button) findViewById(R.id.btnRotate);
-        btnCrop = (Button) findViewById(R.id.btnCrop);
-        btnCropReset = (Button) findViewById(R.id.btnCropReset);
-        btnPreview = (Button) findViewById(R.id.btnPreview);
-        btnPickLive = (Button) findViewById(R.id.btnPickLive);
+        btnPickVideo = (LiquidGlassButton) findViewById(R.id.btnPickVideo);
+        btnPickImage = (LiquidGlassButton) findViewById(R.id.btnPickImage);
+        btnUseFrame = (LiquidGlassButton) findViewById(R.id.btnUseFrame);
+        btnGenerate = (LiquidGlassButton) findViewById(R.id.btnGenerate);
+        btnRotate = (LiquidGlassButton) findViewById(R.id.btnRotate);
+        btnCrop = (LiquidGlassButton) findViewById(R.id.btnCrop);
+        btnCropReset = (LiquidGlassButton) findViewById(R.id.btnCropReset);
+        btnPreview = (LiquidGlassButton) findViewById(R.id.btnPreview);
+        btnPickLive = (LiquidGlassButton) findViewById(R.id.btnPickLive);
         vvPreview = (android.widget.VideoView) findViewById(R.id.vvPreview);
-        spQuality = (Spinner) findViewById(R.id.spQuality);
-        spCover = (Spinner) findViewById(R.id.spCover);
-        spAudio = (Spinner) findViewById(R.id.spAudio);
-        btnPickAudio = (Button) findViewById(R.id.btnPickAudio);
-        tvAudioInfo = (TextView) findViewById(R.id.tvAudioInfo);
-        spClip = (Spinner) findViewById(R.id.spClip);
-        tvBrand = (TextView) findViewById(R.id.tvBrand);
-        spFormat = (Spinner) findViewById(R.id.spFormat);        btnMinus1s = (Button) findViewById(R.id.btnMinus1s);
-        btnMinusFrame = (Button) findViewById(R.id.btnMinusFrame);
-        btnPlusFrame = (Button) findViewById(R.id.btnPlusFrame);
-        btnPlus1s = (Button) findViewById(R.id.btnPlus1s);
+        segQuality = (LiquidSegmentedControl) findViewById(R.id.segQuality);
+        segCover = (LiquidSegmentedControl) findViewById(R.id.segCover);
+        segAudio = (LiquidSegmentedControl) findViewById(R.id.segAudio);
+        audioRowExtra = findViewById(R.id.audioRowExtra);
+        btnPickAudio = (LiquidGlassButton) findViewById(R.id.btnPickAudio);
+        tvAudioInfo = (LiquidGlassButton) findViewById(R.id.tvAudioInfo);
+        segClip = (LiquidSegmentedControl) findViewById(R.id.segClip);
+        tvBrand = (LiquidGlassButton) findViewById(R.id.tvBrand);
+        rowFormat = findViewById(R.id.rowFormat);
+        tvFormatValue = (TextView) findViewById(R.id.tvFormatValue);
+        btnMinus1s = (LiquidGlassButton) findViewById(R.id.btnMinus1s);
+        btnMinusFrame = (LiquidGlassButton) findViewById(R.id.btnMinusFrame);
+        btnPlusFrame = (LiquidGlassButton) findViewById(R.id.btnPlusFrame);
+        btnPlus1s = (LiquidGlassButton) findViewById(R.id.btnPlus1s);
+
+        applyLiquidStylesAndIcons();
+        applyWindowInsets();
+        hookScrollGlassRefresh();
+
+        emptyStage.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickVideo();
+            }
+        });
+        rowFormat.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!busy) {
+                    showFormatPickerDialog();
+                }
+            }
+        });
+        tvAudioInfo.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (busy) {
+                    return;
+                }
+                if (audioUri != null) {
+                    showAudioTrimDialog();
+                } else {
+                    pickAudio();
+                }
+            }
+        });
 
         btnPickVideo.setOnClickListener(this);
         btnPickImage.setOnClickListener(this);
@@ -283,6 +356,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
             public void onCoverChanged(long ms) {
                 coverTimeUs = ms * 1000L;
                 coverFromImage = false;
+                updateCoverBadge();
                 ui.removeCallbacks(coverTask);
                 ui.postDelayed(coverTask, 450);
             }
@@ -479,138 +553,259 @@ public class MainActivity extends Activity implements View.OnClickListener {
     }
 
 
-    /** 内联的导出设置：初始化 + 监听 + 持久化 */
+    /** 内联的导出设置：Liquid Glass 分段控件 + 格式弹窗 + 持久化 */
     private void setupInlineSettings() {
-        List<String> clips = new ArrayList<String>();
-        for (String s : CLIP_LABELS) {
-            clips.add(s);
-        }
-        ArrayAdapter<String> clipAdapter = new ArrayAdapter<String>(
-                this, android.R.layout.simple_spinner_item, clips);
-        clipAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spClip.setAdapter(clipAdapter);
-        spClip.setSelection(clampInt(clipMode, 0, CLIP_LABELS.length - 1));
-        spClip.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+        segClip.setItems(CLIP_SEG_LABELS);
+        segClip.setSelectedIndex(clampInt(clipMode, 0, CLIP_LIMITS_MS.length - 1), false);
+        segClip.setOnSegmentSelectedListener(new LiquidSegmentedControl.OnSegmentSelectedListener() {
             @Override
-            public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                clipMode = clampInt(position, 0, CLIP_LABELS.length - 1);
+            public void onSegmentSelected(int index) {
+                clipMode = clampInt(index, 0, CLIP_LIMITS_MS.length - 1);
                 saveSettings();
                 applyClipPreset(true);
             }
-
-            @Override
-            public void onNothingSelected(android.widget.AdapterView<?> parent) {
-            }
         });
 
-        spQuality.setAdapter(adapterOf(QUALITY_LABELS));
-        spQuality.setSelection(clampInt(qualityMode, 0, QUALITY_LABELS.length - 1));
-        spQuality.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+        segQuality.setItems(QUALITY_LABELS);
+        segQuality.setSelectedIndex(clampInt(qualityMode, 0, QUALITY_LABELS.length - 1), false);
+        segQuality.setOnSegmentSelectedListener(new LiquidSegmentedControl.OnSegmentSelectedListener() {
             @Override
-            public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                qualityMode = clampInt(position, 0, QUALITY_LABELS.length - 1);
+            public void onSegmentSelected(int index) {
+                qualityMode = clampInt(index, 0, QUALITY_LABELS.length - 1);
                 saveSettings();
             }
-
-            @Override
-            public void onNothingSelected(android.widget.AdapterView<?> parent) {
-            }
         });
 
-        spCover.setAdapter(adapterOf(COVER_MODE_LABELS));
-        spCover.setSelection(clampInt(coverMode, 0, COVER_MODE_LABELS.length - 1));
-        spCover.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+        segCover.setItems(COVER_MODE_LABELS);
+        segCover.setSelectedIndex(clampInt(coverMode, 0, COVER_MODE_LABELS.length - 1), false);
+        segCover.setOnSegmentSelectedListener(new LiquidSegmentedControl.OnSegmentSelectedListener() {
             @Override
-            public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                coverMode = clampInt(position, 0, COVER_MODE_LABELS.length - 1);
+            public void onSegmentSelected(int index) {
+                coverMode = clampInt(index, 0, COVER_MODE_LABELS.length - 1);
                 saveSettings();
             }
-
+        });
+        segCover.setOnDisabledTapListener(new LiquidSegmentedControl.OnDisabledTapListener() {
             @Override
-            public void onNothingSelected(android.widget.AdapterView<?> parent) {
+            public void onDisabledTap(int index) {
+                toast("请先上传本地封面图，才能保持封面原分辨率");
             }
         });
 
-        spAudio.setAdapter(adapterOf(AUDIO_LABELS));
-        spAudio.setSelection(clampInt(audioMode, 0, AUDIO_LABELS.length - 1));
-        spAudio.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+        segAudio.setItems(AUDIO_LABELS);
+        segAudio.setSelectedIndex(clampInt(audioMode, 0, AUDIO_LABELS.length - 1), false);
+        segAudio.setOnSegmentSelectedListener(new LiquidSegmentedControl.OnSegmentSelectedListener() {
             @Override
-            public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                audioMode = clampInt(position, 0, AUDIO_LABELS.length - 1);
+            public void onSegmentSelected(int index) {
+                audioMode = clampInt(index, 0, AUDIO_LABELS.length - 1);
                 saveSettings();
                 updateAudioUi();
-            }
-
-            @Override
-            public void onNothingSelected(android.widget.AdapterView<?> parent) {
             }
         });
         btnPickAudio.setOnClickListener(this);
         updateAudioUi();
-
-        List<String> picks = new ArrayList<String>();
-        for (String s : FORMAT_PICKS) {
-            picks.add(s);
-        }
-        ArrayAdapter<String> pickAdapter = new ArrayAdapter<String>(
-                this, android.R.layout.simple_spinner_item, picks);
-        pickAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spFormat.setAdapter(pickAdapter);
-        spFormat.setSelection(clampInt(formatPick, 0, FORMAT_PICKS.length - 1));
-        spFormat.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                formatPick = clampInt(position, 0, FORMAT_PICKS.length - 1);
-                formatMode = (formatPick <= 0) ? detectBrandFormat() : FORMAT_MODES[formatPick];
-                prefs.edit().putInt("format_pick", formatPick).apply();
-                updateBrandLabel();
-                if (formatMode < 0) {
-                    toast("该品牌暂未适配");
-                    return;
-                }
-                if (formatPick > 0) {
-                    toast("已切换为手动：" + FORMAT_PICKS[formatPick]);
-                }
-            }
-
-            @Override
-            public void onNothingSelected(android.widget.AdapterView<?> parent) {
-            }
-        });
-
         updateBrandLabel();
     }
 
-    private android.widget.ArrayAdapter<String> adapterOf(String[] items) {
-        List<String> list = new ArrayList<String>();
-        for (String s : items) {
-            list.add(s);
+    private void showFormatPickerDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.format_dialog_title)
+                .setSingleChoiceItems(FORMAT_PICKS,
+                        clampInt(formatPick, 0, FORMAT_PICKS.length - 1),
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                formatPick = clampInt(which, 0, FORMAT_PICKS.length - 1);
+                                formatMode = (formatPick <= 0) ? detectBrandFormat() : FORMAT_MODES[formatPick];
+                                prefs.edit().putInt("format_pick", formatPick).apply();
+                                updateBrandLabel();
+                                dialog.dismiss();
+                                if (formatMode < 0) {
+                                    toast("该品牌暂未适配");
+                                } else if (formatPick > 0) {
+                                    toast("已切换为手动：" + FORMAT_PICKS[formatPick]);
+                                }
+                            }
+                        })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void setupEdgeToEdge() {
+        if (Build.VERSION.SDK_INT >= 21) {
+            Window w = getWindow();
+            w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+                    | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            w.setStatusBarColor(Color.TRANSPARENT);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+            int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+            if (Build.VERSION.SDK_INT >= 23) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            }
+            if (Build.VERSION.SDK_INT >= 26) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            w.getDecorView().setSystemUiVisibility(flags);
         }
-        android.widget.ArrayAdapter<String> a = new android.widget.ArrayAdapter<String>(
-                this, android.R.layout.simple_spinner_item, list);
-        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        return a;
+    }
+
+    private void applyWindowInsets() {
+        final View root = findViewById(R.id.rootMain);
+        final float d = getResources().getDisplayMetrics().density;
+        final int baseTop = Math.round(8 * d);
+        final int baseDockBot = Math.round(14 * d);
+        final int baseScrollBot = Math.round(98 * d);
+        if (Build.VERSION.SDK_INT >= 20 && root != null) {
+            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    int st = insets.getSystemWindowInsetTop();
+                    int sb = insets.getSystemWindowInsetBottom();
+                    if (topBar != null) {
+                        topBar.setPadding(topBar.getPaddingLeft(), st + baseTop,
+                                topBar.getPaddingRight(), topBar.getPaddingBottom());
+                    }
+                    if (bottomDock != null) {
+                        bottomDock.setPadding(bottomDock.getPaddingLeft(), bottomDock.getPaddingTop(),
+                                bottomDock.getPaddingRight(), sb + baseDockBot);
+                    }
+                    if (mainScroll != null) {
+                        mainScroll.setPadding(mainScroll.getPaddingLeft(), mainScroll.getPaddingTop(),
+                                mainScroll.getPaddingRight(), sb + baseScrollBot);
+                    }
+                    return insets;
+                }
+            });
+        }
+    }
+
+    private void hookScrollGlassRefresh() {
+        if (mainScroll == null) {
+            return;
+        }
+        mainScroll.getViewTreeObserver().addOnScrollChangedListener(new ViewTreeObserver.OnScrollChangedListener() {
+            @Override
+            public void onScrollChanged() {
+                if (cardWorkbench != null) {
+                    cardWorkbench.invalidate();
+                }
+                if (cardSettings != null) {
+                    cardSettings.invalidate();
+                }
+                if (statusCard != null && statusCard.getVisibility() == View.VISIBLE) {
+                    statusCard.invalidate();
+                }
+            }
+        });
+    }
+
+    private void applyLiquidStylesAndIcons() {
+        int ink = 0xFF0E1525;
+        int white = 0xFFFFFFFF;
+        int amber = 0xFF9A5700;
+        int brand = 0xFF007AFF;
+
+        previewStage.setLiquidStyle(LiquidGlassHelper.Style.PREVIEW_FRAME, 24f);
+        emptyBadge.setLiquidStyle(LiquidGlassHelper.Style.PILL_DARK, 999f);
+        cardWorkbench.setLiquidStyle(LiquidGlassHelper.Style.CARD, 24f);
+        cardSettings.setLiquidStyle(LiquidGlassHelper.Style.CARD, 24f);
+        statusCard.setLiquidStyle(LiquidGlassHelper.Style.CARD, 18f);
+
+        btnPickLive.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+        btnPickLive.setIcon(R.drawable.ic_live_photo, 15, ink);
+
+        btnPickVideo.setLiquidStyle(LiquidGlassHelper.Style.PILL_PRIMARY);
+        btnPickVideo.setIcon(R.drawable.ic_video, 15, white);
+
+        tvPerm.setLiquidStyle(LiquidGlassHelper.Style.PILL_AMBER);
+        tvPerm.setCornerRadiusDp(16f);
+        tvPerm.setAllowMultiline(true);
+        tvPerm.setIcon(R.drawable.ic_warning, 15, amber);
+
+        tvCoverBadge.setLiquidStyle(LiquidGlassHelper.Style.PILL_DARK);
+        tvInfo.setLiquidStyle(LiquidGlassHelper.Style.PILL_DARK);
+        tvCropBanner.setLiquidStyle(LiquidGlassHelper.Style.PILL_DARK);
+
+        btnPreview.setLiquidStyle(LiquidGlassHelper.Style.PILL_DARK);
+        btnPreview.setIcon(R.drawable.ic_play, 13, white);
+
+        btnMinus1s.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+        btnMinusFrame.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+        btnPlusFrame.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+        btnPlus1s.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+
+        btnUseFrame.setLiquidStyle(LiquidGlassHelper.Style.PILL_ACCENT);
+        btnUseFrame.setIcon(R.drawable.ic_pin_frame, 15, white);
+
+        btnPickImage.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+        btnPickImage.setIcon(R.drawable.ic_image, 15, ink);
+
+        btnRotate.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+        btnRotate.setIcon(R.drawable.ic_rotate, 14, ink);
+
+        btnCrop.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+        btnCrop.setIcon(R.drawable.ic_crop, 14, ink);
+
+        btnCropReset.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+        btnCropReset.setIcon(R.drawable.ic_reset, 14, ink);
+
+        tvAudioInfo.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+        tvAudioInfo.setCornerRadiusDp(14f);
+        tvAudioInfo.setIcon(R.drawable.ic_audio, 14, brand);
+        btnPickAudio.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+
+        tvBrand.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+        tvBrand.setCornerRadiusDp(14f);
+        tvBrand.setAllowMultiline(true);
+
+        btnGenerate.setLiquidStyle(LiquidGlassHelper.Style.PILL_PRIMARY);
+        btnGenerate.setIcon(R.drawable.ic_live_photo, 18, white);
+    }
+
+    private void updateCoverBadge() {
+        if (tvCoverBadge == null) {
+            return;
+        }
+        if (source == null && !coverFromImage) {
+            tvCoverBadge.setVisibility(View.GONE);
+            return;
+        }
+        tvCoverBadge.setVisibility(View.VISIBLE);
+        if (coverFromImage) {
+            tvCoverBadge.setText("自定义封面图");
+            tvCoverBadge.setIcon(R.drawable.ic_image, 12, 0xFFFF6B8A);
+        } else if (coverBmp != null) {
+            tvCoverBadge.setText("封面已锁定 · " + formatTime(coverTimeUs / 1000L));
+            tvCoverBadge.setIcon(R.drawable.ic_pin_frame, 12, 0xFFFF4D73);
+        } else {
+            tvCoverBadge.setText("当前帧");
+            tvCoverBadge.setIcon(R.drawable.ic_pin_frame, 12, 0xCCFFFFFF);
+        }
     }
 
     /** 自定义音频相关控件的显示状态 */
     private void updateAudioUi() {
         boolean custom = audioMode == 2;
-        btnPickAudio.setVisibility(custom ? View.VISIBLE : View.GONE);
-        tvAudioInfo.setVisibility(custom ? View.VISIBLE : View.GONE);
+        if (audioRowExtra != null) {
+            audioRowExtra.setVisibility(custom ? View.VISIBLE : View.GONE);
+        }
         if (custom) {
             if (audioUri == null) {
-                tvAudioInfo.setText("未选择音频文件，点右侧按钮上传");
+                tvAudioInfo.setText("未选音频，点右侧「选音频」");
             } else {
-                tvAudioInfo.setText("已选：" + audioName + " · " + formatTime(audioStartMs)
-                        + " 起 " + formatTime(audioLenMs));
+                tvAudioInfo.setText(audioName + " · " + formatTime(audioStartMs)
+                        + " 起 " + formatTime(audioLenMs) + "（点此重裁）");
             }
         }
-        // 只有自定义封面时才允许「保持封面分辨率」
-        if (spCover != null) {
-            spCover.setEnabled(coverFromImage);
+        // 只有自定义封面时才允许「保持原分辨率」
+        if (segCover != null) {
+            segCover.setItemEnabled(1, coverFromImage);
             if (!coverFromImage && coverMode != 0) {
                 coverMode = 0;
-                spCover.setSelection(0);
+                segCover.setSelectedIndex(0, true);
             }
         }
     }
@@ -666,25 +861,43 @@ public class MainActivity extends Activity implements View.OnClickListener {
 
     /** 顶部提示当前检测到的品牌与自动匹配的格式 */
     private void updateBrandLabel() {
+        if (tvFormatValue != null) {
+            tvFormatValue.setText(FORMAT_PICKS[clampInt(formatPick, 0, FORMAT_PICKS.length - 1)]);
+        }
         if (tvBrand == null) {
             return;
         }
         String device = safe(Build.MANUFACTURER) + " " + safe(Build.MODEL);
         if (formatMode < 0) {
-            tvBrand.setText("检测到 " + device + "　→　该品牌暂未适配");
-            tvBrand.setTextColor(0xFFB26A00);
+            tvBrand.setText("检测到 " + device + " → 该品牌暂未适配");
+            tvBrand.setTextColor(0xFF9A5700);
+            tvBrand.setLiquidStyle(LiquidGlassHelper.Style.PILL_AMBER);
+            tvBrand.setCornerRadiusDp(14f);
+            tvBrand.setIcon(R.drawable.ic_warning, 14, 0xFF9A5700);
         } else if (formatPick > 0) {
             tvBrand.setText("手动指定「" + FORMAT_PICKS[formatPick] + "」（本机：" + device + "）");
-            tvBrand.setTextColor(0xFF1A1C1F);
+            tvBrand.setTextColor(0xFF0E1525);
+            tvBrand.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+            tvBrand.setCornerRadiusDp(14f);
+            tvBrand.setIcon(R.drawable.ic_check, 13, 0xFF007AFF);
         } else if (formatMode == MotionPhotoWriter.MODE_HONOR) {
-            tvBrand.setText("检测到 " + device + "　→　自动适配「荣耀 · 华为」格式（未真机测试）");
-            tvBrand.setTextColor(0xFFB26A00);
+            tvBrand.setText("检测到 " + device + " → 荣耀 · 华为格式（未真机测试）");
+            tvBrand.setTextColor(0xFF9A5700);
+            tvBrand.setLiquidStyle(LiquidGlassHelper.Style.PILL_AMBER);
+            tvBrand.setCornerRadiusDp(14f);
+            tvBrand.setIcon(R.drawable.ic_warning, 14, 0xFF9A5700);
         } else if (formatMode == MotionPhotoWriter.MODE_GOOGLE) {
-            tvBrand.setText("检测到 " + device + "　→　按 Google 标准尝试（该品牌暂无公开格式）");
-            tvBrand.setTextColor(0xFFB26A00);
+            tvBrand.setText("检测到 " + device + " → 按 Google 标准尝试（该品牌暂无公开格式）");
+            tvBrand.setTextColor(0xFF9A5700);
+            tvBrand.setLiquidStyle(LiquidGlassHelper.Style.PILL_AMBER);
+            tvBrand.setCornerRadiusDp(14f);
+            tvBrand.setIcon(R.drawable.ic_warning, 14, 0xFF9A5700);
         } else {
-            tvBrand.setText("检测到 " + device + "　→　自动适配「" + formatFamily(formatMode) + "」格式");
-            tvBrand.setTextColor(0xFF1A1C1F);
+            tvBrand.setText("检测到 " + device + " → 自动适配「" + formatFamily(formatMode) + "」");
+            tvBrand.setTextColor(0xFF0E1525);
+            tvBrand.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+            tvBrand.setCornerRadiusDp(14f);
+            tvBrand.setIcon(R.drawable.ic_check, 13, 0xFF007AFF);
         }
     }
 
@@ -939,11 +1152,14 @@ public class MainActivity extends Activity implements View.OnClickListener {
                             timeline.setPlayhead(0);
                             timeline.setCover(-1);
                             tvInfo.setText(buildInfoText(opened, name));
+                            tvInfo.setVisibility(View.VISIBLE);
+                            btnPreview.setVisibility(View.VISIBLE);
+                            updateCoverBadge();
                             refreshTimeLabels();
                             if (first != null) {
                                 showPreview(first);
                             } else {
-                                tvPreviewHint.setVisibility(View.VISIBLE);
+                                emptyStage.setVisibility(View.VISIBLE);
                                 tvPreviewHint.setText("该视频首帧无法解码");
                             }
                             postStatus("已载入 " + opened.codecLabel() + "，正在生成缩略图…");
@@ -974,7 +1190,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
                         @Override
                         public void run() {
                             postStatus("已载入 " + opened.codecLabel() + "。拖动时间轴选帧，"
-                                    + "拖两侧把手裁剪区间，点「打点」把当前帧设为封面。");
+                                    + "拖两侧把手裁剪区间，点「设为封面」锁定当前帧。");
                         }
                     });
                     if (old != null) {
@@ -1083,7 +1299,8 @@ public class MainActivity extends Activity implements View.OnClickListener {
                             coverOriginal = null;
                             coverBmp = bmp;
                             coverFromImage = true;
-                updateAudioUi();
+                            updateAudioUi();
+                            updateCoverBadge();
                             manualRotation = 0;
                             cropOverlay.setBitmapSize(bmp.getWidth(), bmp.getHeight());
                             showPreviewCopy(bmp);
@@ -1153,6 +1370,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
                             coverTimeUs = timeUs;
                             cropOverlay.setBitmapSize(cover.getWidth(), cover.getHeight());
                             timeline.setCover(timeUs / 1000L);
+                            updateCoverBadge();
                             showPreviewCopy(cover);
                             if (announce) {
                                 postStatus("封面已打点在 " + formatTime(timeUs / 1000L)
@@ -1217,10 +1435,14 @@ public class MainActivity extends Activity implements View.OnClickListener {
             cropOverlay.setBitmapSize(coverBmp.getWidth(), coverBmp.getHeight());
             cropOverlay.setCropMode(true);
             btnCrop.setText("取消框选");
+            btnCrop.setActive(true);
+            btnCrop.setTextColor(0xFFFFFFFF);
+            btnCrop.setIcon(R.drawable.ic_crop, 14, 0xFFFFFFFF);
+            tvCropBanner.setVisibility(View.VISIBLE);
+            btnPreview.setVisibility(View.GONE);
             postStatus("在预览图上按住并拖出一个框，松手即完成裁切。");
         } else {
-            cropOverlay.setCropMode(false);
-            btnCrop.setText(R.string.crop_short);
+            clearCropMode();
             postStatus("已取消框选。");
         }
     }
@@ -1228,6 +1450,13 @@ public class MainActivity extends Activity implements View.OnClickListener {
     private void clearCropMode() {
         cropModeActive = false;
         btnCrop.setText(R.string.crop_short);
+        btnCrop.setActive(false);
+        btnCrop.setTextColor(0xFF0E1525);
+        btnCrop.setIcon(R.drawable.ic_crop, 14, 0xFF0E1525);
+        tvCropBanner.setVisibility(View.GONE);
+        if (source != null) {
+            btnPreview.setVisibility(View.VISIBLE);
+        }
         cropOverlay.setCropMode(false);
         cropOverlay.clearSelection();
     }
@@ -1249,10 +1478,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
             }
             coverBmp = cropped;
             cropOverlay.setBitmapSize(cropped.getWidth(), cropped.getHeight());
-            cropOverlay.setCropMode(false);
-            cropOverlay.clearSelection();
-            cropModeActive = false;
-            btnCrop.setText(R.string.crop_short);
+            clearCropMode();
             showPreviewCopy(cropped);
             postStatus("已裁切为 " + cropped.getWidth() + "×" + cropped.getHeight());
         } catch (Throwable t) {
@@ -1344,7 +1570,10 @@ public class MainActivity extends Activity implements View.OnClickListener {
         Bitmap old = previewBmp;
         previewBmp = bmp;
         ivPreview.setImageBitmap(bmp);
-        tvPreviewHint.setVisibility(View.GONE);
+        emptyStage.setVisibility(View.GONE);
+        if (liquidBackdrop != null && bmp != null) {
+            liquidBackdrop.adaptToBitmap(bmp);
+        }
         if (old != null && old != bmp && old != coverBmp && old != coverOriginal) {
             recycleQuietly(old);
         }
@@ -1542,7 +1771,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
                                     customAudioFile = null;
                                     audioPlan = 0;   // 自定义音频失败 → 回退原声
                                     android.util.Log.i("LPS", "custom audio failed: " + ae);
-                                    postStatus("自定义音频准备失败，已改为静音：" + ae.getMessage());
+                                    postStatus("自定义音频准备失败，已回退原声：" + ae.getMessage());
                                 }
                             }
                         }
@@ -1741,16 +1970,12 @@ public class MainActivity extends Activity implements View.OnClickListener {
 
     private String buildInfoText(FrameSource fs, String name) {
         StringBuilder sb = new StringBuilder();
-        sb.append(name.length() > 0 ? name : "视频").append(" · ");
         sb.append(fs.codecLabel());
         sb.append(" · ").append(fs.width).append("×").append(fs.height);
         if (fs.rotation != 0) {
-            sb.append(" · 旋转").append(fs.rotation).append("°");
+            sb.append(" · ").append(fs.rotation).append("°");
         }
-        sb.append(" · ").append(formatTime(fs.durationMs));
-        if (fs.sizeBytes > 0) {
-            sb.append(" · ").append(BitmapUtil.humanSize(fs.sizeBytes));
-        }
+        sb.append(" · ").append(String.format(Locale.US, "%.1fs", fs.durationMs / 1000f));
         return sb.toString();
     }
 
@@ -1781,18 +2006,22 @@ public class MainActivity extends Activity implements View.OnClickListener {
     private void setBusy(boolean b) {
         busy = b;
         btnPickVideo.setEnabled(!b);
+        btnPickLive.setEnabled(!b);
         btnPickImage.setEnabled(!b);
         btnUseFrame.setEnabled(!b);
         btnGenerate.setEnabled(!b);
         btnRotate.setEnabled(!b);
         btnCrop.setEnabled(!b);
-        btnCropReset.setEnabled(!b);
+        btnCropReset.setEnabled(!b && coverOriginal != null);
         btnPreview.setEnabled(!b);
-        spQuality.setEnabled(!b);
-        spCover.setEnabled(!b && coverFromImage);
-        spAudio.setEnabled(!b);
+        segQuality.setEnabled(!b);
+        segCover.setEnabled(!b);
+        segCover.setItemEnabled(1, coverFromImage);
+        segAudio.setEnabled(!b);
         btnPickAudio.setEnabled(!b);
-        spClip.setEnabled(!b);
+        tvAudioInfo.setEnabled(!b);
+        segClip.setEnabled(!b);
+        rowFormat.setEnabled(!b);
         btnMinus1s.setEnabled(!b);
         btnMinusFrame.setEnabled(!b);
         btnPlusFrame.setEnabled(!b);
@@ -1818,10 +2047,18 @@ public class MainActivity extends Activity implements View.OnClickListener {
             @Override
             public void run() {
                 tvStatus.setText(msg);
+                if (statusCard != null) {
+                    statusCard.setVisibility(msg == null || msg.trim().length() == 0
+                            ? View.GONE : View.VISIBLE);
+                }
             }
         });
         if (Looper.myLooper() == Looper.getMainLooper()) {
             tvStatus.setText(msg);
+            if (statusCard != null) {
+                statusCard.setVisibility(msg == null || msg.trim().length() == 0
+                        ? View.GONE : View.VISIBLE);
+            }
         }
     }
 
@@ -2177,6 +2414,10 @@ public class MainActivity extends Activity implements View.OnClickListener {
     }
 
     private void playPreview() {
+        if (previewPlaying) {
+            stopVideoPreview("已停止预览。");
+            return;
+        }
         final FrameSource fs = source;
         if (fs == null || videoUri == null) {
             toast("请先选择视频");
@@ -2257,29 +2498,47 @@ public class MainActivity extends Activity implements View.OnClickListener {
         });
     }
 
+    private void stopVideoPreview(String statusMsg) {
+        previewPlaying = false;
+        try {
+            if (vvPreview != null) {
+                vvPreview.stopPlayback();
+                vvPreview.setVisibility(View.GONE);
+            }
+        } catch (Throwable ignored) {
+        }
+        ivPreview.setVisibility(View.VISIBLE);
+        btnPreview.setText(R.string.preview_play);
+        btnPreview.setIcon(R.drawable.ic_play, 13, 0xFFFFFFFF);
+        if (currentPreviewFile != null) {
+            //noinspection ResultOfMethodCallIgnored
+            currentPreviewFile.delete();
+            currentPreviewFile = null;
+        }
+        if (statusMsg != null) {
+            postStatus(statusMsg);
+        }
+    }
+
     private void startVideoPreview(final File f) {
         try {
+            currentPreviewFile = f;
+            previewPlaying = true;
             ivPreview.setVisibility(View.INVISIBLE);
-            tvPreviewHint.setVisibility(View.GONE);
+            emptyStage.setVisibility(View.GONE);
             vvPreview.setVisibility(View.VISIBLE);
+            btnPreview.setText(R.string.preview_stop);
+            btnPreview.setIcon(R.drawable.ic_stop, 12, 0xFFFFFFFF);
             vvPreview.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
                 @Override
                 public void onCompletion(android.media.MediaPlayer mp) {
-                    vvPreview.setVisibility(View.GONE);
-                    ivPreview.setVisibility(View.VISIBLE);
-                    //noinspection ResultOfMethodCallIgnored
-                    f.delete();
-                    postStatus("预览结束（这就是导出后相册里播放的片段）");
+                    stopVideoPreview("预览结束（这就是导出后相册里播放的片段）");
                 }
             });
             vvPreview.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() {
                 @Override
                 public boolean onError(android.media.MediaPlayer mp, int what, int extra) {
-                    vvPreview.setVisibility(View.GONE);
-                    ivPreview.setVisibility(View.VISIBLE);
-                    //noinspection ResultOfMethodCallIgnored
-                    f.delete();
-                    postStatus("这段视频无法就地播放（编码不受支持），但导出后的实况仍可在相册播放。");
+                    stopVideoPreview("这段视频无法就地播放（编码不受支持），但导出后的实况仍可在相册播放。");
                     return true;
                 }
             });
@@ -2293,7 +2552,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
             vvPreview.setVideoURI(Uri.fromFile(f));
             postStatus("预览中：正在播放将写入实况的视频片段…");
         } catch (Throwable t) {
-            postStatus("播放失败：" + t.getMessage());
+            stopVideoPreview("播放失败：" + t.getMessage());
         }
     }
 

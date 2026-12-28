@@ -1,8 +1,8 @@
 {
-  "versionCode": 28,
-  "versionName": "3.7",
-  "apkUrl": "https://github.com/Jadis038/galins-live-workshop/releases/download/v3.7/GalinaLiveWorkshop-v3.7.apk",
-  "apkMirror": "https://gh-proxy.com/https://github.com/Jadis038/galins-live-workshop/releases/download/v3.7/GalinaLiveWorkshop-v3.7.apk",
-  "size": "746 KB",
-  "changelog": "v3.7：更新机制调整——默认走镜像（gh-proxy/ghfast/ghproxy/jsDelivr），检测到 VPN 时走 GitHub 直连；修复选完视频久等、时长变 0.5 秒、预览需点两次、三星等机型导出视频空轨、10bit HEVC 回退、file:// 视频打不开；新增音频三态与画质/封面选项。"
+  "versionCode": 29,
+  "versionName": "3.8",
+  "apkUrl": "https://github.com/Jadis038/galins-live-workshop/releases/download/v3.8/GalinaLiveWorkshop-v3.8.apk",
+  "apkMirror": "https://gh-proxy.com/https://github.com/Jadis038/galins-live-workshop/releases/download/v3.8/GalinaLiveWorkshop-v3.8.apk",
+  "size": "800 KB",
+  "changelog": "v3.8：全面重构 UI 易用性与 Apple Liquid Glass（液态玻璃）视觉——原生实时模糊折射与菲涅尔亮边、主色调自适应光感背景、全屏无界主题与矢量图标；空态可轻点选视频，时间轴工作台移至预览下方，导出设置改用一键滑动玻璃分段控件；同步重构实况拆解页；修正自定义音频失败回退提示文案。"
 }

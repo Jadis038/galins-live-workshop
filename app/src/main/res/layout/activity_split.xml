@@ -1,58 +1,69 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootSplit"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/bg_app"
-    android:fitsSystemWindows="true">
+    android:layout_height="match_parent">
+
+    <!-- Full-bleed atmospheric Liquid Glass backdrop -->
+    <com.dsh.livephoto.LiquidBackdropView
+        android:id="@+id/splitBackdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingBottom="16dp"
-        android:paddingLeft="14dp"
-        android:paddingRight="14dp"
-        android:paddingTop="10dp">
+        android:paddingBottom="16dp">
 
-        <!-- 顶栏 -->
+        <!-- Floating Top Bar -->
         <LinearLayout
+            android:id="@+id/splitTopBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingBottom="8dp"
+            android:paddingLeft="14dp"
+            android:paddingRight="16dp"
+            android:paddingTop="12dp">
 
-            <Button
+            <com.dsh.livephoto.LiquidGlassButton
                 android:id="@+id/btnSplitBack"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_glass_soft"
-                android:minWidth="0dp"
-                android:paddingLeft="14dp"
+                android:layout_height="38dp"
+                android:elevation="6dp"
+                android:paddingLeft="12dp"
                 android:paddingRight="14dp"
                 android:text="@string/split_back"
                 android:textColor="@color/text_primary"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:fontFamily="sans-serif-medium"
                 android:gravity="end"
+                android:letterSpacing="-0.02"
                 android:text="@string/split_title"
                 android:textColor="@color/text_primary"
-                android:textSize="17sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- 封面预览 -->
-        <FrameLayout
+        <!-- Hero Preview Stage -->
+        <com.dsh.livephoto.LiquidGlassFrame
+            android:id="@+id/splitPreviewStage"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="10dp"
+            android:layout_marginLeft="14dp"
+            android:layout_marginRight="14dp"
+            android:layout_marginTop="6dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_glass_preview"
             android:clipToOutline="true"
-            android:minHeight="160dp">
+            android:elevation="10dp"
+            android:minHeight="180dp">
 
             <ImageView
                 android:id="@+id/ivSplitCover"
@@ -70,65 +81,203 @@
                 android:paddingRight="20dp"
                 android:text="@string/split_loading"
                 android:textColor="@color/preview_hint"
-                android:textSize="12sp" />
-        </FrameLayout>
+                android:textSize="13sp" />
 
-        <!-- 信息卡 -->
-        <LinearLayout
+            <com.dsh.livephoto.LiquidGlassButton
+                android:id="@+id/tvSplitBrand"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_gravity="top|start"
+                android:layout_marginLeft="10dp"
+                android:layout_marginTop="10dp"
+                android:clickable="false"
+                android:focusable="false"
+                android:paddingLeft="11dp"
+                android:paddingRight="11dp"
+                android:textColor="#F5FFFFFF"
+                android:textSize="11sp"
+                android:visibility="gone" />
+        </com.dsh.livephoto.LiquidGlassFrame>
+
+        <!-- Structured Metadata Glass Card -->
+        <com.dsh.livephoto.LiquidGlassLayout
+            android:id="@+id/splitMetaCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_glass_card"
+            android:layout_marginLeft="14dp"
+            android:layout_marginRight="14dp"
+            android:layout_marginTop="12dp"
             android:elevation="8dp"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="16dp">
 
-            <TextView
-                android:id="@+id/tvSplitBrand"
+            <LinearLayout
+                android:id="@+id/rowMetaRes"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingBottom="8dp">
 
-            <TextView
-                android:id="@+id/tvSplitInfo"
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="封面分辨率"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp" />
+
+                <TextView
+                    android:id="@+id/tvMetaRes"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:fontFeatureSettings="tnum"
+                    android:text="—"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1px"
+                android:background="@color/glass_divider" />
+
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:lineSpacingExtra="2dp"
-                android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
-        </LinearLayout>
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingBottom="8dp"
+                android:paddingTop="8dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="封面大小"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp" />
+
+                <TextView
+                    android:id="@+id/tvMetaImgSize"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:fontFeatureSettings="tnum"
+                    android:text="—"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1px"
+                android:background="@color/glass_divider" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingBottom="8dp"
+                android:paddingTop="8dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="内嵌视频"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp" />
+
+                <TextView
+                    android:id="@+id/tvMetaVidSize"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:fontFeatureSettings="tnum"
+                    android:text="—"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divMetaOffset"
+                android:layout_width="match_parent"
+                android:layout_height="1px"
+                android:background="@color/glass_divider"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/rowMetaOffset"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingTop="8dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="视频偏移"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp" />
+
+                <TextView
+                    android:id="@+id/tvMetaOffset"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:fontFeatureSettings="tnum"
+                    android:text="—"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+        </com.dsh.livephoto.LiquidGlassLayout>
 
         <TextView
             android:id="@+id/tvSplitStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginTop="10dp"
+            android:lineSpacingExtra="2dp"
             android:maxLines="4"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp" />
+            android:textColor="@color/text_secondary"
+            android:textSize="11.5sp" />
 
-        <ProgressBar
-            android:id="@+id/pbSplit"
-            style="?android:attr/progressBarStyleHorizontal"
+        <LinearLayout
+            android:id="@+id/splitBottomDock"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:max="100"
-            android:progress="0"
-            android:visibility="gone" />
+            android:orientation="vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:paddingTop="10dp">
 
-        <Button
-            android:id="@+id/btnSaveSplit"
-            android:layout_width="match_parent"
-            android:layout_height="54dp"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_glass_primary"
-            android:elevation="16dp"
-            android:text="@string/split_save"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp" />
+            <ProgressBar
+                android:id="@+id/pbSplit"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="6dp"
+                android:layout_marginBottom="9dp"
+                android:max="100"
+                android:progress="0"
+                android:progressDrawable="@drawable/bg_glass_progress"
+                android:visibility="gone" />
+
+            <com.dsh.livephoto.LiquidGlassButton
+                android:id="@+id/btnSaveSplit"
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:elevation="14dp"
+                android:text="@string/split_save"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>
