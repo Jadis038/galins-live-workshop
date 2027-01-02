@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -165,6 +166,7 @@ public class SplitActivity extends Activity implements View.OnClickListener {
         if (id == R.id.btnSplitBack) {
             finish();
         } else if (id == R.id.btnSaveSplit) {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             save();
         }
     }

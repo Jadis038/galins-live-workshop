@@ -3,6 +3,7 @@ package com.dsh.livephoto;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.ProgressDialog;
 import android.content.ActivityNotFoundException;
 import android.content.DialogInterface;
@@ -12,7 +13,10 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.PorterDuff;
+import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,7 +26,8 @@ import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.view.Gravity;
-import android.view.LayoutInflater;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -159,6 +164,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
     private LiquidGlassButton btnPlus1s;
     private boolean previewPlaying = false;
     private File currentPreviewFile = null;
+    private long previewTargetUs = -1L;
 
     private volatile FrameSource source;
     private Uri videoUri;
@@ -181,8 +187,6 @@ public class MainActivity extends Activity implements View.OnClickListener {
     private String debugAudioPath;
     private boolean debugAutoExport;
 
-    @Deprecated
-    private int quality = 100;
     /** 0 = 原画质，1 = 低画质 */
     private int qualityMode = 0;
     /** 0 = 跟随视频，1 = 保持封面分辨率（仅自定义封面） */
@@ -327,6 +331,35 @@ public class MainActivity extends Activity implements View.OnClickListener {
         btnMinusFrame.setOnClickListener(this);
         btnPlusFrame.setOnClickListener(this);
         btnPlus1s.setOnClickListener(this);
+        attachHoldToStep(btnMinus1s, -COARSE_STEP_MS);
+        attachHoldToStep(btnMinusFrame, -FRAME_STEP_MS);
+        attachHoldToStep(btnPlusFrame, FRAME_STEP_MS);
+        attachHoldToStep(btnPlus1s, COARSE_STEP_MS);
+
+        tvCoverBadge.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (busy) {
+                    return;
+                }
+                if (coverBmp != null) {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    showPreviewCopy(coverBmp);
+                    toast("已显示锁定封面（长按可取消锁定）");
+                }
+            }
+        });
+        tvCoverBadge.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                if (busy || (coverBmp == null && !coverFromImage)) {
+                    return false;
+                }
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                unlockCover();
+                return true;
+            }
+        });
         tvPerm.setOnClickListener(this);
 
         cropOverlay.setListener(new CropOverlayView.OnCropListener() {
@@ -344,6 +377,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
 
             @Override
             public void onPlayheadChanged(long ms) {
+                previewTargetUs = ms * 1000L;
                 refreshTimeLabels();
                 ui.removeCallbacks(previewTask);
                 // 拖动过程中用关键帧快速出图，停手后再补一帧精确画面
@@ -359,6 +393,15 @@ public class MainActivity extends Activity implements View.OnClickListener {
                 updateCoverBadge();
                 ui.removeCallbacks(coverTask);
                 ui.postDelayed(coverTask, 450);
+            }
+
+            @Override
+            public void onTrimPreview(long ms) {
+                previewTargetUs = ms * 1000L;
+                ui.removeCallbacks(previewTask);
+                ui.postDelayed(previewTask, 50);
+                ui.removeCallbacks(exactTask);
+                ui.postDelayed(exactTask, 380);
             }
         });
 
@@ -419,6 +462,20 @@ public class MainActivity extends Activity implements View.OnClickListener {
     }
 
     @Override
+    public void onBackPressed() {
+        if (cropModeActive) {
+            clearCropMode();
+            postStatus("已取消框选。");
+            return;
+        }
+        if (previewPlaying) {
+            stopVideoPreview("已停止预览。");
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
     protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);
         try {
@@ -438,6 +495,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
             }
         });
         worker.shutdown();
+        netWorker.shutdownNow();
         recycleQuietly(previewBmp);
         previewBmp = null;
         if (coverBmp != coverOriginal) {
@@ -608,27 +666,172 @@ public class MainActivity extends Activity implements View.OnClickListener {
     }
 
     private void showFormatPickerDialog() {
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.format_dialog_title)
-                .setSingleChoiceItems(FORMAT_PICKS,
-                        clampInt(formatPick, 0, FORMAT_PICKS.length - 1),
-                        new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dialog, int which) {
-                                formatPick = clampInt(which, 0, FORMAT_PICKS.length - 1);
-                                formatMode = (formatPick <= 0) ? detectBrandFormat() : FORMAT_MODES[formatPick];
-                                prefs.edit().putInt("format_pick", formatPick).apply();
-                                updateBrandLabel();
-                                dialog.dismiss();
-                                if (formatMode < 0) {
-                                    toast("该品牌暂未适配");
-                                } else if (formatPick > 0) {
-                                    toast("已切换为手动：" + FORMAT_PICKS[formatPick]);
-                                }
-                            }
-                        })
-                .setNegativeButton("取消", null)
-                .show();
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        final Window win = dialog.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            win.setDimAmount(0.48f);
+        }
+
+        final float d = getResources().getDisplayMetrics().density;
+        final int pad = Math.round(18 * d);
+
+        LiquidGlassLayout card = new LiquidGlassLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setLiquidStyle(LiquidGlassHelper.Style.DIALOG_CARD, 26f);
+        card.setPadding(pad, pad, pad, Math.round(14 * d));
+        if (Build.VERSION.SDK_INT >= 21) {
+            card.setElevation(18 * d);
+        }
+
+        TextView title = new TextView(this);
+        title.setText(R.string.format_dialog_title);
+        title.setTextColor(0xFF0E1525);
+        title.setTextSize(17f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setPadding(Math.round(4 * d), 0, Math.round(4 * d), Math.round(12 * d));
+        card.addView(title);
+
+        ScrollView scroller = new ScrollView(this);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroller.setVerticalScrollBarEnabled(false);
+        scroller.setVerticalFadingEdgeEnabled(true);
+        scroller.setFadingEdgeLength(Math.round(12 * d));
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroller.addView(list);
+
+        int maxListH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.54f);
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        // Clamp height on smaller screens so cancel pill stays visible
+        int estimatedH = FORMAT_PICKS.length * Math.round(52 * d);
+        if (estimatedH > maxListH) {
+            scrollLp.height = maxListH;
+        }
+        card.addView(scroller, scrollLp);
+
+        int current = clampInt(formatPick, 0, FORMAT_PICKS.length - 1);
+        for (int i = 0; i < FORMAT_PICKS.length; i++) {
+            final int index = i;
+            boolean selected = (i == current);
+
+            LiquidGlassLayout row = new LiquidGlassLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setLiquidStyle(selected
+                    ? LiquidGlassHelper.Style.DIALOG_ROW_SELECTED
+                    : LiquidGlassHelper.Style.DIALOG_ROW, 16f);
+            row.setPadding(Math.round(14 * d), Math.round(9 * d), Math.round(12 * d), Math.round(9 * d));
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.bottomMargin = Math.round(6 * d);
+
+            LinearLayout textCol = new LinearLayout(this);
+            textCol.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+
+            TextView label = new TextView(this);
+            label.setText(FORMAT_PICKS[i]);
+            label.setTextSize(13.5f);
+            label.setTypeface(Typeface.create("sans-serif-medium", selected ? Typeface.BOLD : Typeface.NORMAL));
+            label.setTextColor(selected ? 0xFF007AFF : 0xFF0E1525);
+            textCol.addView(label);
+
+            String sub = formatSubNote(i);
+            if (sub != null) {
+                TextView subTv = new TextView(this);
+                subTv.setText(sub);
+                subTv.setTextSize(10.5f);
+                subTv.setTextColor((i == 5 || i == 8) ? 0xFF9A5700 : 0xFF5D6B82);
+                subTv.setPadding(0, Math.round(2 * d), 0, 0);
+                textCol.addView(subTv);
+            }
+            row.addView(textCol, colLp);
+
+            if (selected) {
+                ImageView check = new ImageView(this);
+                Drawable cd = getResources().getDrawable(R.drawable.ic_check);
+                if (cd != null) {
+                    cd = cd.mutate();
+                    cd.setColorFilter(0xFF007AFF, PorterDuff.Mode.SRC_IN);
+                    check.setImageDrawable(cd);
+                }
+                int sz = Math.round(18 * d);
+                LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(sz, sz);
+                checkLp.leftMargin = Math.round(8 * d);
+                row.addView(check, checkLp);
+            }
+
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    formatPick = clampInt(index, 0, FORMAT_PICKS.length - 1);
+                    formatMode = (formatPick <= 0) ? detectBrandFormat() : FORMAT_MODES[formatPick];
+                    prefs.edit().putInt("format_pick", formatPick).apply();
+                    updateBrandLabel();
+                    dialog.dismiss();
+                    if (formatMode < 0) {
+                        toast("该品牌暂未适配");
+                    } else if (formatPick > 0) {
+                        toast("已切换为手动：" + FORMAT_PICKS[formatPick]);
+                    }
+                }
+            });
+            list.addView(row, rowLp);
+        }
+
+        LiquidGlassButton btnCancel = new LiquidGlassButton(this);
+        btnCancel.setText("取消");
+        btnCancel.setTextSize(14f);
+        btnCancel.setTextColor(0xFF0E1525);
+        btnCancel.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+        btnCancel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(44 * d));
+        cancelLp.topMargin = Math.round(6 * d);
+        card.addView(btnCancel, cancelLp);
+
+        dialog.setContentView(card);
+        if (win != null) {
+            int dialogW = Math.round(getResources().getDisplayMetrics().widthPixels * 0.88f);
+            win.setLayout(dialogW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        dialog.show();
+    }
+
+    private static String formatSubNote(int index) {
+        switch (index) {
+            case 0:
+                return "根据本机品牌自动匹配，省心首选";
+            case 1:
+                return "OLive 封装 · 实拍样本已验证";
+            case 2:
+                return "vivo uuid 尾盒 · 实拍样本已验证";
+            case 3:
+                return "Motion Photo + MPF · 实拍样本已验证";
+            case 4:
+                return "SEF 尾块 · 兼容 Samsung 相册";
+            case 5:
+                return "LIVE_ 尾标 · 结构复刻，未真机测试";
+            case 6:
+            case 7:
+                return "Google Motion Photo 1.0 标准";
+            case 8:
+                return "按 Google 标准尝试，暂无真机验证";
+            default:
+                return null;
+        }
     }
 
     private void setupEdgeToEdge() {
@@ -774,16 +977,67 @@ public class MainActivity extends Activity implements View.OnClickListener {
             return;
         }
         tvCoverBadge.setVisibility(View.VISIBLE);
+        String rot = manualRotation != 0 ? " · " + manualRotation + "°" : "";
         if (coverFromImage) {
-            tvCoverBadge.setText("自定义封面图");
+            tvCoverBadge.setText("自定义封面图" + rot);
             tvCoverBadge.setIcon(R.drawable.ic_image, 12, 0xFFFF6B8A);
         } else if (coverBmp != null) {
-            tvCoverBadge.setText("封面已锁定 · " + formatTime(coverTimeUs / 1000L));
+            tvCoverBadge.setText("已锁定 · " + formatTime(coverTimeUs / 1000L) + rot);
             tvCoverBadge.setIcon(R.drawable.ic_pin_frame, 12, 0xFFFF4D73);
         } else {
-            tvCoverBadge.setText("当前帧");
+            tvCoverBadge.setText("当前帧" + rot);
             tvCoverBadge.setIcon(R.drawable.ic_pin_frame, 12, 0xCCFFFFFF);
         }
+    }
+
+    private void unlockCover() {
+        clearCropMode();
+        if (coverBmp != coverOriginal) {
+            recycleQuietly(coverBmp);
+        }
+        coverBmp = null;
+        recycleQuietly(coverOriginal);
+        coverOriginal = null;
+        coverFromImage = false;
+        coverTimeUs = 0L;
+        timeline.setCover(-1);
+        cropOverlay.setBitmapSize(0, 0);
+        updateAudioUi();
+        updateCoverBadge();
+        setBusy(busy);
+        if (source != null) {
+            previewTargetUs = currentTimeUs();
+            requestPreview(true);
+        }
+        toast("已取消锁定，封面将跟随当前帧");
+    }
+
+    /** 长按连续微调（首延迟 360ms，每 95ms 步进一次） */
+    private void attachHoldToStep(final View btn, final long deltaMs) {
+        final Runnable repeater = new Runnable() {
+            @Override
+            public void run() {
+                if (busy || source == null || !btn.isPressed()) {
+                    return;
+                }
+                btn.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                step(deltaMs);
+                ui.postDelayed(this, 95L);
+            }
+        };
+        btn.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    ui.removeCallbacks(repeater);
+                    ui.postDelayed(repeater, 360L);
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    ui.removeCallbacks(repeater);
+                }
+                return false;
+            }
+        });
     }
 
     /** 自定义音频相关控件的显示状态 */
@@ -931,10 +1185,13 @@ public class MainActivity extends Activity implements View.OnClickListener {
         } else if (id == R.id.btnPickImage) {
             pickImage();
         } else if (id == R.id.btnUseFrame) {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             captureCover(true);
         } else if (id == R.id.btnGenerate) {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             startGenerate();
         } else if (id == R.id.btnRotate) {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             rotateCover();
         } else if (id == R.id.btnCrop) {
             toggleCrop();
@@ -1106,6 +1363,9 @@ public class MainActivity extends Activity implements View.OnClickListener {
 
     private void onVideoPicked(final Uri uri) {
         android.util.Log.i("LPS", "onVideoPicked uri=" + uri + " busy=" + busy);
+        if (previewPlaying) {
+            stopVideoPreview(null);
+        }
         if (busy) {
             // 忙的时候先记下来，空闲后自动接着加载，避免"选了没反应"
             pendingVideoUri = uri;
@@ -1257,26 +1517,6 @@ public class MainActivity extends Activity implements View.OnClickListener {
                 + "ms count=" + list.size());
     }
 
-    private List<Bitmap> buildThumbs(FrameSource fs) {
-        List<Bitmap> list = new ArrayList<Bitmap>();
-        long dur = fs.durationMs;
-        if (dur <= 0) {
-            return list;
-        }
-        for (int i = 0; i < THUMB_COUNT; i++) {
-            long t = (long) ((double) i / (double) (THUMB_COUNT - 1) * dur * 1000d);
-            Bitmap bmp = null;
-            try {
-                bmp = fs.thumbAt(Math.max(0, t), THUMB_SIDE);
-            } catch (Throwable ignored) {
-            }
-            if (bmp != null) {
-                list.add(bmp);
-            }
-        }
-        return list;
-    }
-
     private void onImagePicked(final Uri uri) {
         if (busy) {
             toast("正在处理，请稍候");
@@ -1408,11 +1648,13 @@ public class MainActivity extends Activity implements View.OnClickListener {
             }
             clearCropMode();
             cropOverlay.setBitmapSize(rotated.getWidth(), rotated.getHeight());
+            updateCoverBadge();
             showPreviewCopy(rotated);
             postStatus("封面已旋转（累计 " + manualRotation + "°）");
         } else if (previewBmp != null) {
             Bitmap rotated = BitmapUtil.rotateCopy(previewBmp, 90);
             previewBmp = null;
+            updateCoverBadge();
             showPreview(rotated);
             postStatus("预览已旋转（累计 " + manualRotation + "°），打点取帧时同样生效");
         } else {
@@ -1520,6 +1762,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
             target = source.durationMs - 1;
         }
         timeline.setPlayhead(target);
+        previewTargetUs = target * 1000L;
         refreshTimeLabels();
         requestPreview(true);
     }
@@ -1534,7 +1777,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
         }
         ui.removeCallbacks(previewTask);
         previewBusy = true;
-        final long timeUs = currentTimeUs();
+        final long timeUs = previewTargetUs >= 0L ? previewTargetUs : currentTimeUs();
         final int mySeq = ++previewSeq;
         worker.execute(new Runnable() {
             @Override
@@ -1608,16 +1851,6 @@ public class MainActivity extends Activity implements View.OnClickListener {
         }
         tvTrimInfo.setText(String.format(Locale.US, "导出 %.1f 秒（%s – %s）",
                 (end - start) / 1000f, formatTime(start), formatTime(end)));
-    }
-
-    private static int clampIndex(int i) {
-        if (i < 0) {
-            return 0;
-        }
-        if (i >= COVER_MODE_LABELS.length) {
-            return COVER_MODE_LABELS.length - 1;
-        }
-        return i;
     }
 
     private static int clampInt(int v, int min, int max) {
@@ -2005,15 +2238,17 @@ public class MainActivity extends Activity implements View.OnClickListener {
 
     private void setBusy(boolean b) {
         busy = b;
+        boolean hasVideo = source != null;
+        boolean hasMedia = hasVideo || coverFromImage;
         btnPickVideo.setEnabled(!b);
         btnPickLive.setEnabled(!b);
         btnPickImage.setEnabled(!b);
-        btnUseFrame.setEnabled(!b);
+        btnUseFrame.setEnabled(!b && hasVideo);
         btnGenerate.setEnabled(!b);
-        btnRotate.setEnabled(!b);
-        btnCrop.setEnabled(!b);
+        btnRotate.setEnabled(!b && hasMedia);
+        btnCrop.setEnabled(!b && coverBmp != null);
         btnCropReset.setEnabled(!b && coverOriginal != null);
-        btnPreview.setEnabled(!b);
+        btnPreview.setEnabled(!b && hasVideo);
         segQuality.setEnabled(!b);
         segCover.setEnabled(!b);
         segCover.setItemEnabled(1, coverFromImage);
@@ -2022,10 +2257,10 @@ public class MainActivity extends Activity implements View.OnClickListener {
         tvAudioInfo.setEnabled(!b);
         segClip.setEnabled(!b);
         rowFormat.setEnabled(!b);
-        btnMinus1s.setEnabled(!b);
-        btnMinusFrame.setEnabled(!b);
-        btnPlusFrame.setEnabled(!b);
-        btnPlus1s.setEnabled(!b);
+        btnMinus1s.setEnabled(!b && hasVideo);
+        btnMinusFrame.setEnabled(!b && hasVideo);
+        btnPlusFrame.setEnabled(!b && hasVideo);
+        btnPlus1s.setEnabled(!b && hasVideo);
         timeline.setEnabled(!b);
         if (!b) {
             pbProgress.setVisibility(View.GONE);
@@ -2348,21 +2583,68 @@ public class MainActivity extends Activity implements View.OnClickListener {
         });
     }
 
-    /** 自定义音频的起止裁剪对话框 */
+    /** 自定义音频的起止裁剪 Liquid Glass 对话框 */
     private void showAudioTrimDialog() {
         if (audioUri == null) {
             return;
         }
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        final Window win = dialog.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            win.setDimAmount(0.48f);
+        }
+
+        final float d = getResources().getDisplayMetrics().density;
+        final int pad = Math.round(18 * d);
         final long total = Math.max(1000L, audioDurationMs);
-        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
-        box.setOrientation(android.widget.LinearLayout.VERTICAL);
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
-        box.setPadding(pad, pad, pad, pad);
+        final long prevStart = audioStartMs;
+        final long prevLen = audioLenMs;
+
+        LiquidGlassLayout card = new LiquidGlassLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setLiquidStyle(LiquidGlassHelper.Style.DIALOG_CARD, 26f);
+        card.setPadding(pad, pad, pad, Math.round(16 * d));
+        if (Build.VERSION.SDK_INT >= 21) {
+            card.setElevation(18 * d);
+        }
+
+        TextView title = new TextView(this);
+        title.setText("裁剪自定义音频");
+        title.setTextColor(0xFF0E1525);
+        title.setTextSize(17f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        card.addView(title);
+
+        if (audioName != null && audioName.length() > 0) {
+            TextView sub = new TextView(this);
+            sub.setText(audioName + "（总长 " + formatTime(total) + "）");
+            sub.setTextColor(0xFF5D6B82);
+            sub.setTextSize(11.5f);
+            sub.setPadding(0, Math.round(4 * d), 0, Math.round(12 * d));
+            card.addView(sub);
+        }
 
         final TextView startLabel = new TextView(this);
-        final TextView lenLabel = new TextView(this);
+        startLabel.setTextColor(0xFF0E1525);
+        startLabel.setTextSize(13f);
+        startLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        if (Build.VERSION.SDK_INT >= 21) {
+            startLabel.setFontFeatureSettings("tnum");
+        }
         final SeekBar startBar = new SeekBar(this);
+
+        final TextView lenLabel = new TextView(this);
+        lenLabel.setTextColor(0xFF0E1525);
+        lenLabel.setTextSize(13f);
+        lenLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        lenLabel.setPadding(0, Math.round(10 * d), 0, 0);
+        if (Build.VERSION.SDK_INT >= 21) {
+            lenLabel.setFontFeatureSettings("tnum");
+        }
         final SeekBar lenBar = new SeekBar(this);
+
         startBar.setMax((int) (total / 100L));
         lenBar.setMax((int) (total / 100L));
         startBar.setProgress((int) Math.min(startBar.getMax(), audioStartMs / 100L));
@@ -2370,10 +2652,10 @@ public class MainActivity extends Activity implements View.OnClickListener {
 
         startLabel.setText("起始：" + formatTime(audioStartMs));
         lenLabel.setText("使用长度：" + formatTime(audioLenMs));
-        box.addView(startLabel);
-        box.addView(startBar);
-        box.addView(lenLabel);
-        box.addView(lenBar);
+        card.addView(startLabel);
+        card.addView(startBar);
+        card.addView(lenLabel);
+        card.addView(lenBar);
 
         SeekBar.OnSeekBarChangeListener l = new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -2400,17 +2682,51 @@ public class MainActivity extends Activity implements View.OnClickListener {
         startBar.setOnSeekBarChangeListener(l);
         lenBar.setOnSeekBarChangeListener(l);
 
-        new AlertDialog.Builder(this)
-                .setTitle("裁剪自定义音频")
-                .setView(box)
-                .setPositiveButton("确定", new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
-                        updateAudioUi();
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams btnRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        btnRowLp.topMargin = Math.round(16 * d);
+
+        LiquidGlassButton btnCancel = new LiquidGlassButton(this);
+        btnCancel.setText("取消");
+        btnCancel.setTextSize(14f);
+        btnCancel.setTextColor(0xFF0E1525);
+        btnCancel.setLiquidStyle(LiquidGlassHelper.Style.PILL_SOFT);
+        btnCancel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                audioStartMs = prevStart;
+                audioLenMs = prevLen;
+                dialog.dismiss();
+            }
+        });
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, Math.round(42 * d), 1f);
+        cLp.rightMargin = Math.round(10 * d);
+        btnRow.addView(btnCancel, cLp);
+
+        LiquidGlassButton btnOk = new LiquidGlassButton(this);
+        btnOk.setText("确定");
+        btnOk.setTextSize(14f);
+        btnOk.setTextColor(0xFFFFFFFF);
+        btnOk.setLiquidStyle(LiquidGlassHelper.Style.PILL_PRIMARY);
+        btnOk.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                updateAudioUi();
+                dialog.dismiss();
+            }
+        });
+        btnRow.addView(btnOk, new LinearLayout.LayoutParams(0, Math.round(42 * d), 1f));
+        card.addView(btnRow, btnRowLp);
+
+        dialog.setContentView(card);
+        if (win != null) {
+            int dialogW = Math.round(getResources().getDisplayMetrics().widthPixels * 0.88f);
+            win.setLayout(dialogW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        dialog.show();
     }
 
     private void playPreview() {

@@ -13,11 +13,12 @@ import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 
 /**
  * Full-bleed atmospheric light canvas for Apple Liquid Glass.
- * Renders a luminous alabaster base with soft floating radial light orbs,
+ * Caches base/orb gradients (zero per-frame shader allocations when static),
  * supports media-adaptive ambient tinting, and maintains a 1/8-scale
  * vibrancy-boosted blurred cache that glass cards/pills refract in real time.
  */
@@ -33,7 +34,16 @@ public class LiquidBackdropView extends View {
 
     private final Paint basePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint orbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint washPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint vibrancyPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    private Shader baseShader;
+    private Shader washShader;
+    private Shader orbShader1;
+    private Shader orbShader2;
+    private Shader orbShader3;
+    private Shader orbShader4;
+    private boolean shadersDirty = true;
 
     private int orbColor1 = DEFAULT_ORB_1;
     private int orbColor2 = DEFAULT_ORB_2;
@@ -72,6 +82,7 @@ public class LiquidBackdropView extends View {
     }
 
     public Bitmap getBlurredBitmap() {
+        ensureCachesAllocated(getWidth(), getHeight());
         if (cacheDirty) {
             rebuildCache();
         }
@@ -104,15 +115,11 @@ public class LiquidBackdropView extends View {
             for (int y = 0; y < 16; y++) {
                 for (int x = 0; x < 16; x++) {
                     int p = sample.getPixel(x, y);
-                    int r = Color.red(p);
-                    int g = Color.green(p);
-                    int b = Color.blue(p);
-                    rSum += r;
-                    gSum += g;
-                    bSum += b;
+                    rSum += Color.red(p);
+                    gSum += Color.green(p);
+                    bSum += Color.blue(p);
                     count++;
                     Color.colorToHSV(p, hsv);
-                    // Prefer moderately vibrant mid-tone pixels as ambient accent
                     if (hsv[2] > 0.25f && hsv[2] < 0.92f && hsv[1] > bestSat) {
                         bestSat = hsv[1];
                         accentColor = p;
@@ -127,7 +134,6 @@ public class LiquidBackdropView extends View {
             }
             int avgColor = Color.rgb((int) (rSum / count), (int) (gSum / count), (int) (bSum / count));
 
-            // Keep orb palette bright, airy, and pastel-balanced
             int target1 = softPastelOrb(accentColor, 0.50f, 0.98f, 0x56);
             int target2 = softPastelOrb(avgColor, 0.42f, 0.96f, 0x4A);
             int target3 = shiftHueOrb(target1, 42f, 0.36f, 0.98f, 0x42);
@@ -182,6 +188,7 @@ public class LiquidBackdropView extends View {
                 orbColor2 = blendArgb(s2, t2, f);
                 orbColor3 = blendArgb(s3, t3, f);
                 orbColor4 = blendArgb(s4, t4, f);
+                shadersDirty = true;
                 cacheDirty = true;
                 invalidate();
                 notifySiblingGlass();
@@ -191,13 +198,12 @@ public class LiquidBackdropView extends View {
     }
 
     private void notifySiblingGlass() {
-        if (getParent() instanceof android.view.ViewGroup) {
-            android.view.ViewGroup vg = (android.view.ViewGroup) getParent();
-            invalidateGlassRecursive(vg);
+        if (getParent() instanceof ViewGroup) {
+            invalidateGlassRecursive((ViewGroup) getParent());
         }
     }
 
-    private void invalidateGlassRecursive(android.view.ViewGroup vg) {
+    private void invalidateGlassRecursive(ViewGroup vg) {
         int n = vg.getChildCount();
         for (int i = 0; i < n; i++) {
             View c = vg.getChildAt(i);
@@ -210,8 +216,8 @@ public class LiquidBackdropView extends View {
                     || c instanceof LiquidSegmentedControl) {
                 c.invalidate();
             }
-            if (c instanceof android.view.ViewGroup) {
-                invalidateGlassRecursive((android.view.ViewGroup) c);
+            if (c instanceof ViewGroup) {
+                invalidateGlassRecursive((ViewGroup) c);
             }
         }
     }
@@ -224,20 +230,18 @@ public class LiquidBackdropView extends View {
         return Color.argb(a, r, g, b);
     }
 
-    @Override
-    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
+    private void ensureCachesAllocated(int w, int h) {
         if (w <= 0 || h <= 0) {
             return;
         }
         int bw = Math.max(16, w / BLUR_DIVISOR);
         int bh = Math.max(16, h / BLUR_DIVISOR);
-        if (rawCache != null) {
-            rawCache.recycle();
+        if (rawCache != null && !rawCache.isRecycled()
+                && rawCache.getWidth() == bw && rawCache.getHeight() == bh
+                && blurredCache != null && !blurredCache.isRecycled()) {
+            return;
         }
-        if (blurredCache != null) {
-            blurredCache.recycle();
-        }
+        recycleCaches();
         rawCache = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
         rawCanvas = new Canvas(rawCache);
         blurredCache = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
@@ -247,12 +251,65 @@ public class LiquidBackdropView extends View {
         cacheDirty = true;
     }
 
+    private void recycleCaches() {
+        if (rawCache != null && !rawCache.isRecycled()) {
+            rawCache.recycle();
+        }
+        rawCache = null;
+        rawCanvas = null;
+        if (blurredCache != null && !blurredCache.isRecycled()) {
+            blurredCache.recycle();
+        }
+        blurredCache = null;
+        blurCanvas = null;
+        blurPixels = null;
+        blurTemp = null;
+        cacheDirty = true;
+    }
+
+    private void rebuildShaders(int w, int h) {
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        float maxDim = Math.max(w, h);
+        baseShader = new LinearGradient(
+                0, 0, w * 0.45f, h,
+                0xFFF5F8FD, 0xFFE6EEF9, Shader.TileMode.CLAMP);
+        basePaint.setShader(baseShader);
+
+        orbShader1 = new RadialGradient(w * 0.14f, h * 0.10f, maxDim * 0.44f,
+                orbColor1, orbColor1 & 0x00FFFFFF, Shader.TileMode.CLAMP);
+        orbShader2 = new RadialGradient(w * 0.88f, h * 0.28f, maxDim * 0.38f,
+                orbColor2, orbColor2 & 0x00FFFFFF, Shader.TileMode.CLAMP);
+        orbShader3 = new RadialGradient(w * 0.12f, h * 0.64f, maxDim * 0.40f,
+                orbColor3, orbColor3 & 0x00FFFFFF, Shader.TileMode.CLAMP);
+        orbShader4 = new RadialGradient(w * 0.82f, h * 0.86f, maxDim * 0.42f,
+                orbColor4, orbColor4 & 0x00FFFFFF, Shader.TileMode.CLAMP);
+
+        washShader = new LinearGradient(
+                0, h * 0.25f, w, h * 0.75f,
+                0x24FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
+        washPaint.setShader(washShader);
+        shadersDirty = false;
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        shadersDirty = true;
+        ensureCachesAllocated(w, h);
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         if (tintAnimator != null) {
             tintAnimator.cancel();
             tintAnimator = null;
         }
+        recycleCaches();
         super.onDetachedFromWindow();
     }
 
@@ -264,40 +321,52 @@ public class LiquidBackdropView extends View {
         if (w <= 0 || h <= 0) {
             return;
         }
-        drawBackdrop(canvas, w, h);
+        if (shadersDirty) {
+            rebuildShaders(w, h);
+        }
+        float maxDim = Math.max(w, h);
+        canvas.drawRect(0, 0, w, h, basePaint);
+        orbPaint.setShader(orbShader1);
+        canvas.drawCircle(w * 0.14f, h * 0.10f, maxDim * 0.44f, orbPaint);
+        orbPaint.setShader(orbShader2);
+        canvas.drawCircle(w * 0.88f, h * 0.28f, maxDim * 0.38f, orbPaint);
+        orbPaint.setShader(orbShader3);
+        canvas.drawCircle(w * 0.12f, h * 0.64f, maxDim * 0.40f, orbPaint);
+        orbPaint.setShader(orbShader4);
+        canvas.drawCircle(w * 0.82f, h * 0.86f, maxDim * 0.42f, orbPaint);
+        canvas.drawRect(0, 0, w, h, washPaint);
+
+        ensureCachesAllocated(w, h);
         if (cacheDirty) {
             rebuildCache();
         }
     }
 
-    private void drawBackdrop(Canvas canvas, int w, int h) {
+    private void drawBackdropForCache(Canvas canvas, int w, int h) {
+        float maxDim = Math.max(w, h);
         basePaint.setShader(new LinearGradient(
                 0, 0, w * 0.45f, h,
                 0xFFF5F8FD, 0xFFE6EEF9, Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, w, h, basePaint);
+        basePaint.setShader(baseShader);
 
-        // Orb 1: top-left luminous cyan/accent
-        drawOrb(canvas, w * 0.14f, h * 0.10f, Math.max(w, h) * 0.44f, orbColor1);
-        // Orb 2: upper-right soft azure
-        drawOrb(canvas, w * 0.88f, h * 0.28f, Math.max(w, h) * 0.38f, orbColor2);
-        // Orb 3: mid-left iris violet
-        drawOrb(canvas, w * 0.12f, h * 0.64f, Math.max(w, h) * 0.40f, orbColor3);
-        // Orb 4: bottom-right warm coral rose
-        drawOrb(canvas, w * 0.82f, h * 0.86f, Math.max(w, h) * 0.42f, orbColor4);
+        drawOrbTemp(canvas, w * 0.14f, h * 0.10f, maxDim * 0.44f, orbColor1);
+        drawOrbTemp(canvas, w * 0.88f, h * 0.28f, maxDim * 0.38f, orbColor2);
+        drawOrbTemp(canvas, w * 0.12f, h * 0.64f, maxDim * 0.40f, orbColor3);
+        drawOrbTemp(canvas, w * 0.82f, h * 0.86f, maxDim * 0.42f, orbColor4);
 
-        // Subtle pearlescent diagonal wash
-        basePaint.setShader(new LinearGradient(
+        washPaint.setShader(new LinearGradient(
                 0, h * 0.25f, w, h * 0.75f,
                 0x24FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-        canvas.drawRect(0, 0, w, h, basePaint);
+        canvas.drawRect(0, 0, w, h, washPaint);
+        washPaint.setShader(washShader);
     }
 
-    private void drawOrb(Canvas canvas, float cx, float cy, float radius, int color) {
+    private void drawOrbTemp(Canvas canvas, float cx, float cy, float radius, int color) {
         if (radius <= 0f) {
             return;
         }
-        int clear = color & 0x00FFFFFF;
-        orbPaint.setShader(new RadialGradient(cx, cy, radius, color, clear, Shader.TileMode.CLAMP));
+        orbPaint.setShader(new RadialGradient(cx, cy, radius, color, color & 0x00FFFFFF, Shader.TileMode.CLAMP));
         canvas.drawCircle(cx, cy, radius, orbPaint);
     }
 
@@ -308,13 +377,11 @@ public class LiquidBackdropView extends View {
         int bw = rawCache.getWidth();
         int bh = rawCache.getHeight();
         rawCanvas.drawColor(0xFFF4F7FC);
-        drawBackdrop(rawCanvas, bw, bh);
+        drawBackdropForCache(rawCanvas, bw, bh);
 
-        // Vibrancy boost
         blurCanvas.drawColor(0xFFF4F7FC);
         blurCanvas.drawBitmap(rawCache, 0, 0, vibrancyPaint);
 
-        // Fast 2-pass separable box blur approximating a ~80px optical frosted blur
         blurredCache.getPixels(blurPixels, 0, bw, 0, 0, bw, bh);
         boxBlurHorizontal(blurPixels, blurTemp, bw, bh, BLUR_RADIUS);
         boxBlurVertical(blurTemp, blurPixels, bw, bh, BLUR_RADIUS);

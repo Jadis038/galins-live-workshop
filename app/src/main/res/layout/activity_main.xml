@@ -167,7 +167,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
 
-            <!-- Floating top-left cover status pill -->
+            <!-- Floating top-left cover status pill (tap to view locked cover, long-press to unlock) -->
             <com.dsh.livephoto.LiquidGlassButton
                 android:id="@+id/tvCoverBadge"
                 android:layout_width="wrap_content"
@@ -175,9 +175,9 @@
                 android:layout_gravity="top|start"
                 android:layout_marginLeft="10dp"
                 android:layout_marginTop="10dp"
-                android:clickable="false"
-                android:focusable="false"
-                android:maxWidth="170dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:maxWidth="200dp"
                 android:paddingLeft="10dp"
                 android:paddingRight="10dp"
                 android:textColor="#F5FFFFFF"
@@ -241,9 +241,11 @@
             android:layout_height="0dp"
             android:layout_weight="1.15"
             android:clipToPadding="false"
+            android:fadingEdgeLength="14dp"
             android:fillViewport="false"
             android:overScrollMode="never"
             android:paddingBottom="104dp"
+            android:requiresFadingEdge="vertical"
             android:scrollbars="none">
 
             <LinearLayout

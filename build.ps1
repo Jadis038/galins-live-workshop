@@ -15,8 +15,8 @@ $env:PATH = "$JDK\bin;$BT;$env:PATH"
 
 $MIN_SDK = 21
 $TARGET_SDK = 36
-$VER_CODE = 29
-$VER_NAME = "3.8"
+$VER_CODE = 30
+$VER_NAME = "3.9"
 
 # 若项目路径含非 ASCII 字符（西里尔/中文），在纯 ASCII 临时目录构建以避开 aapt2/javac 路径兼容性问题
 $hasNonAscii = $PROJ -match '[^\x00-\x7F]'

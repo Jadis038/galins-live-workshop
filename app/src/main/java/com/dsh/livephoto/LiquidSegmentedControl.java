@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.util.AttributeSet;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.OvershootInterpolator;
@@ -260,6 +261,7 @@ public class LiquidSegmentedControl extends View {
     }
 
     private void selectIndex(int idx, boolean animate) {
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         setSelectedIndex(idx, animate);
         if (listener != null) {
             listener.onSegmentSelected(idx);

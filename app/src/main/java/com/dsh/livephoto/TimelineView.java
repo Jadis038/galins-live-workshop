@@ -10,6 +10,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.util.AttributeSet;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -28,6 +29,9 @@ public class TimelineView extends View {
         void onPlayheadChanged(long ms);
 
         void onCoverChanged(long ms);
+
+        /** Called while dragging trim handles so preview can scrub the exact cut edge. */
+        void onTrimPreview(long ms);
     }
 
     private static final int DRAG_NONE = 0;
@@ -385,10 +389,13 @@ public class TimelineView extends View {
                 float xc = coverMs >= 0 ? xForTime(coverMs) : -9999f;
                 if (Math.abs(x - xc) < slop && Math.abs(event.getY() - dp(14f)) < dp(26f)) {
                     dragMode = DRAG_COVER;
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 } else if (Math.abs(x - xs) < slop) {
                     dragMode = DRAG_START;
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 } else if (Math.abs(x - xe) < slop) {
                     dragMode = DRAG_END;
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 } else {
                     if (x > xs && x < xe) {
                         dragMode = DRAG_SEGMENT;
@@ -411,11 +418,13 @@ public class TimelineView extends View {
                     trimStartMs = r[0];
                     trimEndMs = r[1];
                     notifyTrim();
+                    notifyTrimPreview(trimStartMs);
                 } else if (dragMode == DRAG_END) {
                     long[] r = TrimMath.resizeEnd(trimStartMs, trimEndMs, t, durationMs, maxTrimMs);
                     trimStartMs = r[0];
                     trimEndMs = r[1];
                     notifyTrim();
+                    notifyTrimPreview(trimEndMs);
                 } else if (dragMode == DRAG_SEGMENT) {
                     long delta = t - segmentGrabMs;
                     if (delta == 0) {
@@ -467,6 +476,12 @@ public class TimelineView extends View {
     private void notifyCover() {
         if (listener != null) {
             listener.onCoverChanged(coverMs);
+        }
+    }
+
+    private void notifyTrimPreview(long ms) {
+        if (listener != null) {
+            listener.onTrimPreview(ms);
         }
     }
 }
